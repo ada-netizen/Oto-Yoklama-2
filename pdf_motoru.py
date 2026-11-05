@@ -1780,54 +1780,75 @@ class PDFYoneticisi:
             ('RIGHTPADDING', (0, 0), (-1, -1), 1),
         ]
 
+        # Kullanıcı Kuralı: En üst derece/kademe olan 1/4'e (tavan barem) gelmiş personeller terfi çizelgesinde listelenmez
+        liste = [
+            p for p in personeller
+            if not (
+                p.get("tavan_mi", False)
+                or p.get("terfi_turu") == "TAVAN"
+                or str(p.get("mevcut_kademe_derece", "")).strip() == "1/4"
+                or (p.get("mevcut_derece") == 1 and p.get("mevcut_kademe", 0) >= 4)
+            )
+        ]
+
         row_idx = 1
-        for idx, p in enumerate(personeller, 1):
-            ad_soyad = p.get("ad_soyad") or p.get("ad") or "-"
-            unvan = p.get("unvan") or ""
-            brans = p.get("brans") or ""
-            gorev = p.get("gorev") or ""
-
-            if gorev and brans and gorev != brans and brans not in ["-", "NaN"]:
-                gorev_brans = f"{gorev} / {brans}"
-            elif gorev:
-                gorev_brans = gorev
-            elif brans and brans not in ["-", "NaN"]:
-                gorev_brans = brans
-            else:
-                gorev_brans = unvan or "-"
-
-            mevcut_dk = p.get("mevcut_kademe_derece") or "-"
-            yeni_dk = p.get("yeni_kademe_derece") or "-"
-
-            terfi_ay = p.get("ay_no")
-            terfi_tarihi_tr = _tarih_tr(p.get("terfi_tarihi"))
-
-            if not terfi_ay and terfi_tarihi_tr and "." in terfi_tarihi_tr:
-                parcalar = terfi_tarihi_tr.split(".")
-                if len(parcalar) == 3 and parcalar[1].isdigit():
-                    terfi_ay = int(parcalar[1])
-
-            if row_idx % 2 == 1:
-                t_style.append(('BACKGROUND', (0, row_idx), (-1, row_idx), colors.HexColor('#F8FAFC')))
-
-            row_cells = [
-                Paragraph(str(idx), cell_center),
-                Paragraph(self.metin_duzelt(ad_soyad), cell_left),
-                Paragraph(self.metin_duzelt(gorev_brans), cell_left),
-                Paragraph(mevcut_dk, cell_center),
-                Paragraph(yeni_dk, cell_center),
-            ]
-
-            for m in range(1, 13):
-                col_i = 4 + m
-                if terfi_ay == m and terfi_tarihi_tr:
-                    row_cells.append(Paragraph(terfi_tarihi_tr, cell_date))
-                    t_style.append(('BACKGROUND', (col_i, row_idx), (col_i, row_idx), colors.HexColor('#E0F2FE')))
+        if not liste:
+            bos_satir = [
+                Paragraph("1", cell_center),
+                Paragraph(self.metin_duzelt("Bu yıla ait aktif terfisi olan personel bulunmamaktadır."), cell_left),
+                Paragraph("-", cell_center),
+                Paragraph("-", cell_center),
+                Paragraph("-", cell_center),
+            ] + [Paragraph("-", cell_center) for _ in range(12)]
+            table_data.append(bos_satir)
+        else:
+            for idx, p in enumerate(liste, 1):
+                ad_soyad = p.get("ad_soyad") or p.get("ad") or "-"
+                unvan = p.get("unvan") or ""
+                brans = p.get("brans") or ""
+                gorev = p.get("gorev") or ""
+    
+                if gorev and brans and gorev != brans and brans not in ["-", "NaN"]:
+                    gorev_brans = f"{gorev} / {brans}"
+                elif gorev:
+                    gorev_brans = gorev
+                elif brans and brans not in ["-", "NaN"]:
+                    gorev_brans = brans
                 else:
-                    row_cells.append(Paragraph("", cell_center))
-
-            table_data.append(row_cells)
-            row_idx += 1
+                    gorev_brans = unvan or "-"
+    
+                mevcut_dk = p.get("mevcut_kademe_derece") or "-"
+                yeni_dk = p.get("yeni_kademe_derece") or "-"
+    
+                terfi_ay = p.get("ay_no")
+                terfi_tarihi_tr = _tarih_tr(p.get("terfi_tarihi"))
+    
+                if not terfi_ay and terfi_tarihi_tr and "." in terfi_tarihi_tr:
+                    parcalar = terfi_tarihi_tr.split(".")
+                    if len(parcalar) == 3 and parcalar[1].isdigit():
+                        terfi_ay = int(parcalar[1])
+    
+                if row_idx % 2 == 1:
+                    t_style.append(('BACKGROUND', (0, row_idx), (-1, row_idx), colors.HexColor('#F8FAFC')))
+    
+                row_cells = [
+                    Paragraph(str(idx), cell_center),
+                    Paragraph(self.metin_duzelt(ad_soyad), cell_left),
+                    Paragraph(self.metin_duzelt(gorev_brans), cell_left),
+                    Paragraph(mevcut_dk, cell_center),
+                    Paragraph(yeni_dk, cell_center),
+                ]
+    
+                for m in range(1, 13):
+                    col_i = 4 + m
+                    if terfi_ay == m and terfi_tarihi_tr:
+                        row_cells.append(Paragraph(terfi_tarihi_tr, cell_date))
+                        t_style.append(('BACKGROUND', (col_i, row_idx), (col_i, row_idx), colors.HexColor('#E0F2FE')))
+                    else:
+                        row_cells.append(Paragraph("", cell_center))
+    
+                table_data.append(row_cells)
+                row_idx += 1
 
         t = Table(table_data, colWidths=col_widths, repeatRows=1)
         t.setStyle(TableStyle(t_style))

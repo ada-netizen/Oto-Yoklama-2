@@ -399,7 +399,7 @@ def test_terfi_tarihleri_tek_tip_gg_aa_yyyy_ve_rozetler_temiz():
 
 
 def test_personel_terfi_a4_pdf_cizelgesi():
-    """Kullanıcı Kuralı: Personel terfi listesi A4 yatay formatında 12 aylık çizelge olarak PDF üretilir."""
+    """Kullanıcı Kuralı: Personel terfi listesi A4 yatay formatında 12 aylık çizelge olarak PDF üretilir; 1/4 tavan baremdeki personeller listelenmez."""
     response = client.get("/personel-terfi-pdf?yil=2026")
     assert response.status_code == 200, f"Hata: {response.text}"
     data = response.json()
@@ -414,6 +414,15 @@ def test_personel_terfi_a4_pdf_cizelgesi():
     # Landscape A4 boyutu: genişlik ~841.89, yükseklik ~595.28
     assert abs(float(p1.mediabox.width) - 841.89) < 2.0, "Sayfa A4 Yatay (Landscape) genişliğinde olmalıdır"
     assert abs(float(p1.mediabox.height) - 595.28) < 2.0, "Sayfa A4 Yatay (Landscape) yüksekliğinde olmalıdır"
+
+    text = ""
+    for p in reader.pages:
+        text += p.extract_text() + " "
+
+    # 1/4'e ulaşmış personel listede bulunmamalıdır
+    assert "Aysun" not in text, "1/4 tavan bareme ulaşmış personel çizelgede yer almamalıdır"
+    # Aktif terfisi olan personel listede bulunmalıdır
+    assert "Seda" in text, "Aktif terfisi olan personel çizelgede yer almalıdır"
 
 
 def test_teblig_filtreli_secim_ve_butonlar():

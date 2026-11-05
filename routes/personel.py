@@ -994,8 +994,19 @@ def personel_terfi_pdf_indir(yil: Optional[int] = None, request: Request = None)
         dosya_adi = f"Yillik_Terfi_Cizelgesi_{hedef_yil}.pdf"
         yol = os.path.join(ana_klasor, dosya_adi)
 
+        # 1/4 tavan derece/kademeye ulaşmış personeller terfi çizelgesinde listelenmez
+        aktif_personeller = [
+            p for p in sonuc["personeller"]
+            if not (
+                p.get("tavan_mi", False)
+                or p.get("terfi_turu") == "TAVAN"
+                or str(p.get("mevcut_kademe_derece", "")).strip() == "1/4"
+                or (p.get("mevcut_derece") == 1 and p.get("mevcut_kademe", 0) >= 4)
+            )
+        ]
+
         motor = PDFYoneticisi(ayar)
-        motor.yillik_terfi_cizelgesi_ciz(hedef_yil, sonuc["personeller"], yol)
+        motor.yillik_terfi_cizelgesi_ciz(hedef_yil, aktif_personeller, yol)
 
         dosyayi_otomatik_ac(yol, request=request)
         islem_logla("bilgi", "Yıllık Terfi Çizelgesi PDF", f"{hedef_yil} yılı terfi çizelgesi A4 PDF olarak üretildi.")
