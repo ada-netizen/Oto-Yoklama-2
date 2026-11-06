@@ -80,6 +80,17 @@ python masaustu.py
 python build_exe.py
 ```
 
+### Güvenli güncelleme yayınlama
+
+Manifest otomatik indirme akışı Ed25519 imzası ister. Özel anahtar kaynak koda
+ve manifest dosyasına yazılmaz; yayın ortamında `UPDATE_SIGNING_PRIVATE_KEY`
+secret'ı olarak Base64 Ed25519 özel anahtar sağlanır. `manifest_guncelle.py`
+bu secret olmadan manifest üretmeyi reddeder.
+
+Windows dağıtım doğrulaması için PyInstaller smoke build'i CI'da çalışır.
+Inno Setup (`ISCC.exe`) ve iki bilgisayarlı LAN/WebView2 testi Windows release
+makinesinde ayrıca çalıştırılmalıdır.
+
 ---
 
 ## 📁 Veri Saklama ve Güvenlik Sınırları

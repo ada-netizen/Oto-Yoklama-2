@@ -9,13 +9,29 @@
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&amp;display=swap" rel="stylesheet"/>
 <script>
-        window.onerror = function (msg, url, lineNo, columnNo, error) {
+    // API çağrılarında HttpOnly oturum cookie'sini her zaman taşı.
+    (() => {
+        const tarayiciFetch = window.fetch.bind(window);
+        window.fetch = function (input, init = {}) {
+            const hedef = new URL(
+                typeof input === 'string' ? input : input.url,
+                window.location.href
+            );
+            const apiOrigin = window.API ? new URL(window.API, window.location.href).origin : window.location.origin;
+            if (hedef.origin === window.location.origin || hedef.origin === apiOrigin) {
+                init = { ...init, credentials: init.credentials || 'include' };
+            }
+            return tarayiciFetch(input, init);
+        };
+    })();
+
+    window.onerror = function (msg, url, lineNo, columnNo, error) {
             // "Script error." mesaji farkli kaynaktan gelen CDN scriptlerinden kaynaklanir,
             // bu uygulama icin anlamli bir hata degildir, sessizce atla.
             if (msg === 'Script error.' || msg === 'Script error') return false;
             const errorMsg = "JS Error: " + msg + " at " + url + " Line: " + lineNo + " Col: " + columnNo;
             console.error(errorMsg);
-            fetch("http://127.0.0.1:8000/log-error", {
+            fetch(`${window.API || window.location.origin}/log-error`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ level: "error", message: errorMsg })
@@ -25,7 +41,7 @@
 
         window.addEventListener('unhandledrejection', function(event) {
             const errorMsg = "Promise Rejection: " + (event.reason ? event.reason.toString() : "Unknown");
-            fetch("http://127.0.0.1:8000/log-error", {
+            fetch(`${window.API || window.location.origin}/log-error`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ level: "error", message: errorMsg })

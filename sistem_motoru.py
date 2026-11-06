@@ -7,6 +7,26 @@ import logging
 
 class SistemMotoru:
     @staticmethod
+    def _durum_kaydet(db_yolu, anahtar, deger):
+        try:
+            conn = sqlite3.connect(db_yolu, timeout=30.0)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS sistem_durum_kayitlari (
+                    anahtar TEXT PRIMARY KEY,
+                    deger TEXT,
+                    guncellenme_tarihi TEXT NOT NULL
+                )
+            """)
+            conn.execute(
+                "INSERT OR REPLACE INTO sistem_durum_kayitlari (anahtar, deger, guncellenme_tarihi) VALUES (?, ?, ?)",
+                (anahtar, str(deger), datetime.now().isoformat(timespec="seconds")),
+            )
+            conn.commit()
+            conn.close()
+        except Exception as e:
+            logging.warning(f"Sistem durumu kaydedilemedi ({anahtar}): {e}")
+
+    @staticmethod
     def klasorleri_ve_yollari_hazirla():
         """Programın ihtiyaç duyduğu tüm ana klasörleri oluşturur ve dosya yollarını döndürür."""
         ana_klasor = os.path.join(os.path.expanduser("~"), "YoklamaOtomasyonuVerileri")
@@ -107,8 +127,11 @@ class SistemMotoru:
             
             # 3. Yedek aldıktan sonra eski yedek temizleyicisini çalıştır
             SistemMotoru.eski_yedekleri_temizle(ayarlar, varsayilan_yedek_klasoru)
+            SistemMotoru._durum_kaydet(db_yolu, "son_basarili_yedek", hedef_dosya)
             return True, ""
         except Exception as e:
+            if db_yolu and os.path.exists(db_yolu):
+                SistemMotoru._durum_kaydet(db_yolu, "son_yedek_hatasi", str(e))
             logging.error(f"SistemMotoru.yedek_al hatası: {e}")
             return False, str(e)
 

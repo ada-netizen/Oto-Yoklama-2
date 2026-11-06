@@ -1,12 +1,12 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from typing import List, Optional
-from dependencies import db
+from dependencies import db, yetki_gerekli
 from collections import defaultdict
 import datetime
 import re
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(yetki_gerekli("ogrenci"))])
 
 class MektupDurumRequest(BaseModel):
     ogrenci_no: str

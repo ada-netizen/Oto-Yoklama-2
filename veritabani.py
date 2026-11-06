@@ -3,6 +3,8 @@ import threading
 import logging
 import hashlib
 import secrets
+import os
+from datetime import datetime
 
 def sifre_hashle(sifre: str, salt: str = None) -> tuple[str, str]:
     if not salt:
@@ -162,17 +164,55 @@ class VeritabaniYoneticisi:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_denetim_tarih ON islem_denetim_kayitlari (tarih)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_denetim_kullanici ON islem_denetim_kayitlari (kullanici_adi)")
         
-        try:
-            cursor.execute("PRAGMA user_version;")
-            ver = cursor.fetchone()[0]
-            if ver < 1:
-                cursor.execute("PRAGMA user_version = 1;")
-        except Exception as e:
-            logging.warning(f"user_version ayarlanamadı: {e}")
+        self._migrasyonlari_uygula(conn, cursor, bellek_veritabani)
             
         conn.commit()
         if not bellek_veritabani:
             conn.close()
+
+    def _migrasyonlari_uygula(self, conn, cursor, bellek_veritabani):
+        cursor.execute("PRAGMA user_version")
+        mevcut_surumu = cursor.fetchone()[0]
+        hedef_surumu = 2
+        if mevcut_surumu >= hedef_surumu:
+            return
+
+        if mevcut_surumu > 0 and not bellek_veritabani:
+            self._migrasyon_oncesi_yedek_al()
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sistem_migrasyonlari (
+                surum INTEGER PRIMARY KEY,
+                uygulama_tarihi TEXT NOT NULL
+            )
+        """)
+        if mevcut_surumu < 2:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS sistem_durum_kayitlari (
+                    anahtar TEXT PRIMARY KEY,
+                    deger TEXT,
+                    guncellenme_tarihi TEXT NOT NULL
+                )
+            """)
+            cursor.execute(
+                "INSERT OR REPLACE INTO sistem_migrasyonlari (surum, uygulama_tarihi) VALUES (?, ?)",
+                (2, datetime.now().isoformat(timespec="seconds")),
+            )
+        cursor.execute(f"PRAGMA user_version = {hedef_surumu}")
+
+    def _migrasyon_oncesi_yedek_al(self):
+        klasor = os.path.join(os.path.dirname(self.db_yolu), "migrasyon_yedekleri")
+        os.makedirs(klasor, exist_ok=True)
+        etiket = datetime.now().strftime("%Y%m%d_%H%M%S")
+        hedef = os.path.join(klasor, f"db_oncesi_{etiket}.db")
+        kaynak = sqlite3.connect(self.db_yolu, timeout=30.0)
+        yedek = sqlite3.connect(hedef)
+        try:
+            kaynak.backup(yedek)
+            yedek.commit()
+        finally:
+            yedek.close()
+            kaynak.close()
 
     @property
     def conn(self):

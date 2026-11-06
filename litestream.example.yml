@@ -1,0 +1,5 @@
+dbs:
+  - path: "${YOKLAMA_DB_PATH}"
+    replicas:
+      - type: file
+        path: "${YOKLAMA_REPLICA_PATH}"

@@ -19,41 +19,15 @@
 
     // --- YARDIMCI: TOKEN OKU / YAZ / SİL ---
     function tokenAl() {
-        return window.sessionStorage.getItem('oturum_token') || 
-               window.localStorage.getItem('oturum_token') || 
-               window.sessionStorage.getItem('auth_token') || 
-               window.localStorage.getItem('auth_token') || '';
+        return '';
     }
     window.tokenAl = tokenAl;
 
     function tokenKaydet(token, kalici) {
-        if (kalici) {
-            window.localStorage.setItem('oturum_token', token);
-            window.localStorage.setItem('auth_token', token);
-            window.sessionStorage.removeItem('oturum_token');
-            window.sessionStorage.removeItem('auth_token');
-            try {
-                document.cookie = `session_token=${token}; path=/; max-age=${30 * 24 * 3600}; SameSite=Lax`;
-            } catch (e) {}
-        } else {
-            window.sessionStorage.setItem('oturum_token', token);
-            window.sessionStorage.setItem('auth_token', token);
-            window.localStorage.removeItem('oturum_token');
-            window.localStorage.removeItem('auth_token');
-            try {
-                document.cookie = `session_token=${token}; path=/; SameSite=Lax`;
-            } catch (e) {}
-        }
+        // session_token= cookie'si sunucu tarafından HttpOnly olarak ayarlanır.
     }
 
     function tokenTemizle() {
-        window.sessionStorage.removeItem('oturum_token');
-        window.sessionStorage.removeItem('auth_token');
-        window.localStorage.removeItem('oturum_token');
-        window.localStorage.removeItem('auth_token');
-        try {
-            document.cookie = "session_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax";
-        } catch (e) {}
         window.aktifKullanici = null;
     }
 
@@ -85,19 +59,7 @@
                 return;
             }
 
-            // 2. Token var mı kontrol et
-            const token = tokenAl();
-            if (!token) {
-                authGirisModaliGoster();
-                return;
-            }
-            try {
-                if (token && !document.cookie.includes('session_token=')) {
-                    document.cookie = `session_token=${token}; path=/; SameSite=Lax`;
-                }
-            } catch (e) {}
-
-            // 3. Token'ı sunucuda doğrula (/auth/ben)
+            // 2. HttpOnly oturum cookie'sini sunucuda doğrula
             try {
                 const benRes = await window.apiFetch('/auth/ben');
                 if (benRes && benRes.kullanici) {
@@ -210,6 +172,7 @@
             const res = await fetch(`${window.API || ''}/auth/ilk-kurulum`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
                 body: JSON.stringify({
                     ad_soyad,
                     unvan,
@@ -291,6 +254,7 @@
             const res = await fetch(`${window.API || ''}/auth/giris`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
                 body: JSON.stringify({ kullanici_adi, sifre, beni_hatirla })
             });
 
@@ -524,6 +488,7 @@
             const res = await fetch(`${window.API || ''}/auth/giris`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
                 body: JSON.stringify({
                     kullanici_adi: window.aktifKullanici.kullanici_adi,
                     sifre: sifre,
@@ -773,4 +738,3 @@
     };
 
 })();
-

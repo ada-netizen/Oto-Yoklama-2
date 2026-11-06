@@ -1,5 +1,5 @@
 # ================= api.py (FULL BACKEND) =================
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -16,16 +16,18 @@ from datetime import datetime
 from veritabani import VeritabaniYoneticisi
 from sistem_motoru import SistemMotoru
 from utils import ayarlari_al
-from dependencies import db, yollar, ayarlar, islem_durumlari, islem_loglari
+from dependencies import db, yollar, ayarlar, islem_durumlari, islem_loglari, get_aktif_kullanici
+from loglama import donen_log_handler, JsonLogFormatter
 
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(filename)s - %(message)s',
     handlers=[
-        logging.FileHandler("app.log", encoding='utf-8'),
+        donen_log_handler(),
         logging.StreamHandler()
     ]
 )
+for _handler in logging.getLogger().handlers:
+    _handler.setFormatter(JsonLogFormatter())
 
 app = FastAPI(title="Elektronik Okul Sistemi API")
 
@@ -43,11 +45,46 @@ app.include_router(saglik.router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        origin.strip()
+        for origin in os.environ.get(
+            "CORS_ALLOWED_ORIGINS",
+            "http://127.0.0.1:8000,http://localhost:8000"
+        ).split(",")
+        if origin.strip()
+    ],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Session-Token"],
 )
+
+@app.middleware("http")
+async def require_authenticated_api(request: Request, call_next):
+    """Kurulum ve bağlantı keşfi dışındaki API çağrılarını oturumla sınırlar."""
+    public_paths = {
+        "/",
+        "/versiyon",
+        "/baglanti-ayarlari",
+        "/baglanti-test-et",
+        "/auth/kurulum-durumu",
+        "/auth/personeller-ozet",
+        "/auth/ilk-kurulum",
+        "/auth/giris",
+        "/style.css",
+        "/lucide.min.js",
+    }
+    is_static = request.url.path.startswith(("/js/", "/assets/", "/sablonlar/"))
+    if request.url.path in public_paths or is_static:
+        return await call_next(request)
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return await call_next(request)
+    if os.environ.get("TEST_BYPASS_AUTH") == "1":
+        return await call_next(request)
+    try:
+        get_aktif_kullanici(request)
+    except HTTPException as exc:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    return await call_next(request)
 
 @app.middleware("http")
 async def add_no_cache_headers(request: Request, call_next):

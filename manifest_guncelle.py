@@ -2,6 +2,8 @@ import os
 import json
 import hashlib
 import glob
+import base64
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 def sha256_hesapla(dosya_yolu):
     """Verilen dosyanın SHA256 özetini hesaplar."""
@@ -11,6 +13,12 @@ def sha256_hesapla(dosya_yolu):
         for parca in iter(lambda: dosya.read(1024 * 1024), b""):
             ozet.update(parca)
     return ozet.hexdigest().lower()
+
+def manifest_imza_yukunu_olustur(manifest):
+    return json.dumps(
+        {alan: manifest[alan] for alan in ("version", "installer_url", "sha256")},
+        ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
 
 def main():
     # 1. Versiyonu oku
@@ -49,6 +57,18 @@ def main():
         "installer_url": indirme_linki,
         "sha256": sha256_sifresi
     }
+    anahtar_metni = os.environ.get("UPDATE_SIGNING_PRIVATE_KEY")
+    if not anahtar_metni:
+        raise RuntimeError("UPDATE_SIGNING_PRIVATE_KEY GitHub Actions secret olarak tanımlanmalıdır.")
+    try:
+        anahtar = Ed25519PrivateKey.from_private_bytes(
+            base64.b64decode(anahtar_metni, validate=True)
+        )
+        manifest_verisi["signature"] = base64.b64encode(
+            anahtar.sign(manifest_imza_yukunu_olustur(manifest_verisi))
+        ).decode("ascii")
+    except ValueError as exc:
+        raise RuntimeError("UPDATE_SIGNING_PRIVATE_KEY geçerli base64 Ed25519 anahtarı değil.") from exc
 
     with open("update_manifest.json", "w", encoding="utf-8") as mf:
         json.dump(manifest_verisi, mf, indent=4, ensure_ascii=False)

@@ -1,4 +1,5 @@
 import urllib.request
+import urllib.parse
 import webbrowser
 import threading
 import hashlib
@@ -9,8 +10,36 @@ import tempfile
 import ssl
 import shutil
 import logging
+import base64
+import re
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.exceptions import InvalidSignature
 from tkinter import messagebox
 from sistem_motoru import SistemMotoru
+
+GUNCELLEME_IMZA_ANAHTARI = "7OvpGXOt12/XlXY377sJhrcpA7E4RmlvfikuSG1kyUc="
+MAKSIMUM_KURULUM_BOYUTU = 500 * 1024 * 1024
+
+def surum_gecerli_mi(surum):
+    return isinstance(surum, str) and bool(re.fullmatch(r"v?\d+(?:\.\d+)+", surum.strip(), re.IGNORECASE))
+
+def manifest_imza_yukunu_olustur(manifest):
+    return json.dumps(
+        {alan: manifest[alan] for alan in ("version", "installer_url", "sha256")},
+        ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+
+def manifest_imzasini_dogrula(manifest):
+    imza = manifest.get("signature")
+    if not isinstance(imza, str) or not imza:
+        raise ValueError("Güncelleme manifesti dijital imza içermiyor.")
+    try:
+        anahtar = Ed25519PublicKey.from_public_bytes(
+            base64.b64decode(GUNCELLEME_IMZA_ANAHTARI, validate=True)
+        )
+        anahtar.verify(base64.b64decode(imza, validate=True), manifest_imza_yukunu_olustur(manifest))
+    except (ValueError, InvalidSignature) as exc:
+        raise ValueError("Güncelleme manifesti dijital imza doğrulamasından geçemedi.") from exc
 
 
 def surum_parse(surum):
@@ -35,15 +64,22 @@ def sha256_hesapla(dosya_yolu):
 def guncelleme_paketi_indir(manifest_url, hedef_klasor=None):
     """Manifestteki installer'ı SSL güvenli akışla indirir ve SHA-256 eşleşmesini doğrular."""
     ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    manifest_parsed = urllib.parse.urlparse(manifest_url)
+    if manifest_parsed.scheme != "https" or manifest_parsed.hostname not in ("raw.githubusercontent.com",):
+        raise ValueError("Güncelleme manifesti yalnızca güvenilir GitHub kaynağından alınabilir.")
 
     req_manifest = urllib.request.Request(manifest_url, headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'})
     with urllib.request.urlopen(req_manifest, timeout=10, context=ctx) as cevap:
         manifest = json.loads(cevap.read().decode("utf-8"))
+    manifest_imzasini_dogrula(manifest)
         
     url = manifest["installer_url"]
+    installer_parsed = urllib.parse.urlparse(url)
+    if installer_parsed.scheme != "https" or installer_parsed.hostname not in ("github.com", "objects.githubusercontent.com"):
+        raise ValueError("Güncelleme paketi güvenilir GitHub kaynağında değil.")
     beklenen_hash = manifest["sha256"].lower()
+    if not surum_gecerli_mi(manifest.get("version")):
+        raise ValueError("Güncelleme sürümü geçersiz.")
     klasor = hedef_klasor or tempfile.gettempdir()
     v_name = manifest["version"].replace(".", "_")
     hedef = os.path.join(klasor, f"Elektronik_Okul_{v_name}_guncelleme.exe")
@@ -51,7 +87,15 @@ def guncelleme_paketi_indir(manifest_url, hedef_klasor=None):
     # SSL sertifika hatası yaşamamak için context=ctx ile akışlı indirme yapıyoruz
     req_file = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
     with urllib.request.urlopen(req_file, timeout=60, context=ctx) as response, open(hedef, 'wb') as out_file:
-        shutil.copyfileobj(response, out_file)
+        toplam = 0
+        while True:
+            parca = response.read(1024 * 1024)
+            if not parca:
+                break
+            toplam += len(parca)
+            if toplam > MAKSIMUM_KURULUM_BOYUTU:
+                raise ValueError("Güncelleme paketi izin verilen boyutu aşıyor.")
+            out_file.write(parca)
 
     if sha256_hesapla(hedef) != beklenen_hash:
         if os.path.exists(hedef):
@@ -69,8 +113,6 @@ class GuncellemeMotoru:
         def islem():
             try:
                 ctx = ssl.create_default_context()
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
 
                 # İnternete bağlanıp en güncel sürüm numarasını çeker
                 req = urllib.request.Request(manifest_url, headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'})
@@ -86,6 +128,8 @@ class GuncellemeMotoru:
                 if not manifest or "version" not in manifest:
                     return
 
+                if manifest.get("signature"):
+                    manifest_imzasini_dogrula(manifest)
                 en_yeni_versiyon = manifest["version"]
 
                 if surum_parse(en_yeni_versiyon) > surum_parse(mevcut_versiyon):
@@ -111,7 +155,7 @@ class GuncellemeMotoru:
                             messagebox.showerror("Güncelleme iptal edildi", f"Veri yedeği alınamadı: {hata}", parent=root)
                         else:
                             indirildi = False
-                            if "installer_url" in manifest and "sha256" in manifest:
+                            if all(manifest.get(alan) for alan in ("installer_url", "sha256", "signature")):
                                 try:
                                     paket, _ = guncelleme_paketi_indir(manifest_url)
                                     subprocess.Popen([paket])

@@ -1,5 +1,6 @@
 {
     "version": "v2.3.6",
     "installer_url": "https://github.com/ada-netizen/Oto-Yoklama-2/releases/download/v2.3.6/Elektronik_Okul_V2.3.6_Setup.exe",
-    "sha256": "89acd4fc1f30ed1b5713130f4e14bbc8eea5425e3dca6d7811a960d4f285dbd6"
+    "sha256": "89acd4fc1f30ed1b5713130f4e14bbc8eea5425e3dca6d7811a960d4f285dbd6",
+    "signature": ""
 }

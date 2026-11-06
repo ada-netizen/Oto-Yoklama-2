@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request, UploadFile, File, Form, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, Request, UploadFile, File, Form, HTTPException, BackgroundTasks
 
 from fastapi.responses import JSONResponse, FileResponse
 
@@ -32,7 +32,9 @@ from utils import *
 
 
 
-router = APIRouter()
+from dependencies import yetkilerden_biri_gerekli
+
+router = APIRouter(dependencies=[Depends(yetkilerden_biri_gerekli("ogrenci", "teblig", "izin", "ihale", "terfi", "admin"))])
 
 
 
@@ -769,4 +771,3 @@ def teblig_gecmisi_dosya_ac(payload: dict, request: Request = None):
         return {"basarili": True, "mesaj": "Dosya açıldı."}
 
     return {"basarili": False, "mesaj": "Belirtilen PDF dosyası diskte bulunamadı."}
-

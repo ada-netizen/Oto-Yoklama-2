@@ -13,6 +13,7 @@ from pathlib import Path
 
 import webview
 import uvicorn
+from loglama import JsonLogFormatter, donen_log_handler
 
 # ─────────────────────────────────────────────
 # 1. LOGGING AYARI
@@ -28,12 +29,13 @@ def logging_ayarla() -> None:
     seviye = getattr(logging, seviye_adi, logging.INFO)
     logging.basicConfig(
         level=seviye,
-        format='%(asctime)s - %(levelname)s - %(filename)s - %(message)s',
         handlers=[
-            logging.FileHandler("app.log", encoding='utf-8'),
+            donen_log_handler(),
             logging.StreamHandler(),
         ]
     )
+    for handler in logging.getLogger().handlers:
+        handler.setFormatter(JsonLogFormatter())
     logging.info(f"Logging başlatıldı (seviye={seviye_adi})")
 
 logging_ayarla()
@@ -254,29 +256,46 @@ def sunucu_dogrula(url: str, timeout: float = 1.5) -> bool:
     return False
 
 
-def agdaki_sunucuyu_bul(timeout: float = 1.0, port: int = 8005) -> str | None:
-    """Yerel ağa UDP broadcast göndererek açık olan Ana Bilgisayarı otomatik bulur."""
-    try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        sock.settimeout(timeout)
-        sock.sendto(b"OTO_YOKLAMA_KESIF", ("<broadcast>", port))
+def kesif_adreslerini_al() -> list[str]:
+    """UDP keşfi için genel ve yerel ağ broadcast adreslerini döndürür."""
+    adresler = ["255.255.255.255"]
+    ip = yerel_ip_al()
+    parcali_ip = ip.split(".")
+    if len(parcali_ip) == 4 and all(parca.isdigit() for parca in parcali_ip):
+        if not ip.startswith("127."):
+            adresler.append(".".join(parcali_ip[:3] + ["255"]))
+    return adresler
 
-        bitis = time.monotonic() + timeout
+
+def agdaki_sunucuyu_bul(timeout: float = 1.0, port: int = 8005) -> str | None:
+    """Yerel ağda Süper Yöneticisi bulunan Ana Bilgisayarı otomatik bulur."""
+    istek = b"OTO_YOKLAMA_KESIF"
+    bitis = time.monotonic() + timeout
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.settimeout(min(0.25, timeout))
+        for adres in kesif_adreslerini_al():
+            try:
+                sock.sendto(istek, (adres, port))
+            except OSError as e:
+                logging.debug(f"UDP keşif paketi gönderilemedi ({adres}): {e}")
+
         while time.monotonic() < bitis:
             try:
                 data, addr = sock.recvfrom(1024)
                 text = data.decode("utf-8", errors="ignore")
                 if text.startswith("OTO_YOKLAMA_SUNUCU|"):
                     sunucu_url = text.split("|", 1)[1].strip()
-                    if sunucu_dogrula(sunucu_url, timeout=1.5):
-                        sock.close()
+                    kalan = max(0.2, bitis - time.monotonic())
+                    if sunucu_dogrula(sunucu_url, timeout=min(1.5, kalan)):
                         return sunucu_url
             except socket.timeout:
-                break
-        sock.close()
+                continue
     except Exception as e:
         logging.warning(f"agdaki_sunucuyu_bul hatası: {e}")
+    finally:
+        sock.close()
     return None
 
 
@@ -406,7 +425,10 @@ def arayuzu_baslat(hedef_url: str = "http://127.0.0.1:8000") -> None:
     pencere.events.restored  += _restore_oldu
     pencere.events.closing   += _kapaniyor
 
-    cache_klasoru = os.path.join(os.getcwd(), 'webview_cache_v3')
+    # Çalışma dizini kısayol, PyInstaller veya LAN istemcisinde değişebilir.
+    # Cookie profili uygulama veri klasöründe sabit kalmalıdır.
+    cache_klasoru = os.path.join(_yollar["ANA"], 'webview_cache_v4')
+    os.makedirs(cache_klasoru, exist_ok=True)
     webview.start(private_mode=False, storage_path=cache_klasoru)
 
 

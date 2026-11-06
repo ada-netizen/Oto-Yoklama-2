@@ -4,6 +4,7 @@ PyInstaller.__main__.run([
     '--name=Elektronik Okul',
     '--windowed',
     '--onedir',
+    '--noupx',
     '--icon=frontend/logo.ico',
                 '--add-data=frontend;frontend',
     '--add-data=versiyon.txt;.',
@@ -32,6 +33,7 @@ PyInstaller.__main__.run([
     '--hidden-import=uvicorn.lifespan.on',
     '--hidden-import=uvicorn.lifespan.off',
     '--hidden-import=webview',
+    '--collect-submodules=webview',
     '--noconfirm',
     '--clean'
 ])

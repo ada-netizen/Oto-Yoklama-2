@@ -1,4 +1,4 @@
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, BackgroundTasks, Depends
 from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel
 from typing import List, Optional
@@ -11,7 +11,7 @@ from excel_motoru import ExcelMotoru
 from pdf_motoru import PDFYoneticisi
 import logging
 from araclar import VeriAraclari
-from dependencies import db, yollar, ayarlar, islem_logla, create_job, update_job, get_job, GLOBAL_ISLEMLER, islem_durumlari
+from dependencies import db, yollar, ayarlar, islem_logla, create_job, update_job, get_job, GLOBAL_ISLEMLER, islem_durumlari, yetki_gerekli
 from utils import *
 from mevzuat_kurallari import ogrenci_tebligat_ve_artarda_analiz
 
@@ -91,7 +91,7 @@ def devamsizlik_isleme_gorevi(temp_yol, job_id):
 
 
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(yetki_gerekli("ogrenci"))])
 
 @router.get("/ogrenciler")
 def ogrencileri_getir():
@@ -348,4 +348,3 @@ def son_islemi_geri_al():
 @router.get("/geri-al-durumu")
 def geri_al_durumu():
     return {"geri_alinabilir": db._son_snapshot is not None}
-

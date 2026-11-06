@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request, UploadFile, File, Form, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Request, UploadFile, File, Form, HTTPException, BackgroundTasks, Depends
 from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel
 from typing import List, Optional
@@ -11,11 +11,11 @@ from excel_motoru import ExcelMotoru
 from pdf_motoru import PDFYoneticisi
 import logging
 from araclar import VeriAraclari
-from dependencies import db, yollar, ayarlar, islem_logla, create_job, update_job, get_job, GLOBAL_ISLEMLER, islem_durumlari
+from dependencies import db, yollar, ayarlar, islem_logla, create_job, update_job, get_job, GLOBAL_ISLEMLER, islem_durumlari, yetki_gerekli
 from utils import *
 from utils import _rapor_verisi_hazirla
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(yetki_gerekli("ogrenci"))])
 
 @router.get("/rapor-esik-siniflar/{format_tipi}")
 def rapor_esik_siniflar(format_tipi: str, background_tasks: BackgroundTasks, request: Request = None):
@@ -253,4 +253,3 @@ def rapor_gec_bugun(background_tasks: BackgroundTasks, request: Request = None):
         return {"basarili": True, "mesaj": "PDF hazırlanıyor..."}
     except Exception as e:
         return {"basarili": False, "mesaj": str(e)}
-

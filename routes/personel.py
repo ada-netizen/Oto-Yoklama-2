@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request, UploadFile, File, Form, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, Request, UploadFile, File, Form, HTTPException, BackgroundTasks
 from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel
 from typing import List, Optional
@@ -17,7 +17,9 @@ from utils import _excel_sutunu_bul
 from utils import _personel_grup_tahmin_et
 from mevzuat_kurallari import ogretmen_mi, mevzuat_bilgisi_al, tum_mevzuat_ozeti, PERSONEL_DURUMLARI_REHBERI, hesapla_personel_terfi_durumu
 
-router = APIRouter()
+from dependencies import yetkilerden_biri_gerekli
+
+router = APIRouter(dependencies=[Depends(yetkilerden_biri_gerekli("teblig", "terfi", "izin", "admin"))])
 
 @router.get("/personel-durumlari")
 def personel_durumlari_getir():
@@ -1107,5 +1109,4 @@ def personel_terfi_excel_indir(yil: Optional[int] = None):
     except Exception as e:
         logging.error(f"personel_terfi_excel_indir hatasi: {e}")
         return JSONResponse(status_code=500, content={"basarili": False, "mesaj": str(e)})
-
 

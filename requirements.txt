@@ -25,6 +25,7 @@ pillow>=10.2.0
 
 # --- Sürüm Yönetimi & Paketleme ---
 packaging>=24.0
+cryptography>=42.0
 PyInstaller>=6.4.0
 
 # --- Test & Geliştirici Araçları ---

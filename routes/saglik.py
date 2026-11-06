@@ -1,4 +1,4 @@
-from fastapi import APIRouter, File, UploadFile, HTTPException
+from fastapi import APIRouter, File, UploadFile, HTTPException, Depends
 from veritabani import VeritabaniYoneticisi
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
@@ -10,8 +10,9 @@ import calendar
 import PyPDF2
 import logging
 
-router = APIRouter()
-from dependencies import db, islem_logla
+from dependencies import db, islem_logla, yetki_gerekli
+
+router = APIRouter(dependencies=[Depends(yetki_gerekli("izin"))])
 from araclar import VeriAraclari
 from mevzuat_kurallari import ogretmen_mi, yonetici_mi, PERSONEL_DURUMLARI_REHBERI
 

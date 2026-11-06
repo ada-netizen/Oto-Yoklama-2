@@ -42,35 +42,68 @@ window.API = API;
 
 // --- EVRENSEL DOSYA AÇMA & İNDİRME YARDIMCILARI (KURUMSAL AĞ UYUMLU) ---
 window.dosyaIndirUrl = function(dosyaYolu, indir = false) {
-    const token = (typeof window.tokenAl === 'function' ? window.tokenAl() : '') ||
-                  window.sessionStorage.getItem('oturum_token') || 
-                  window.localStorage.getItem('oturum_token') || 
-                  window.sessionStorage.getItem('auth_token') || 
-                  window.localStorage.getItem('auth_token') || '';
+    // oturum_token artık URL'ye eklenmez; kimlik doğrulama HttpOnly cookie ile yapılır.
     const cleanYol = encodeURIComponent(dosyaYolu || '');
-    return `${window.API || ''}/dosya/indir?yol=${cleanYol}&indir=${indir ? 1 : 0}&token=${encodeURIComponent(token)}`;
+    return `${window.API || ''}/dosya/indir?yol=${cleanYol}&indir=${indir ? 1 : 0}`;
 };
 
-window.dosyayiYeniSekmedeAc = function(dosyaYolu, dosyaAdi) {
+async function yetkiliDosyaBlobGetir(dosyaYolu, indir) {
+    const response = await fetch(window.dosyaIndirUrl(dosyaYolu, indir), {
+        credentials: 'include'
+    });
+    if (!response.ok) {
+        let mesaj = `Belge alınamadı (HTTP ${response.status}).`;
+        try {
+            const hata = await response.json();
+            mesaj = hata.detail || hata.mesaj || mesaj;
+        } catch (_) {
+            // Sunucu JSON yerine boş veya farklı bir hata gövdesi döndürebilir.
+        }
+        if (response.status === 401 && typeof window.authOturumGecersiz === 'function') {
+            window.authOturumGecersiz(mesaj);
+        }
+        throw new Error(mesaj);
+    }
+    return response.blob();
+}
+
+window.dosyayiYeniSekmedeAc = async function(dosyaYolu, dosyaAdi) {
     if (!dosyaYolu) return;
-    const url = window.dosyaIndirUrl(dosyaYolu, false);
-    const win = window.open(url, '_blank');
+    const win = window.open('', '_blank');
     if (!win || win.closed || typeof win.closed === 'undefined') {
         if (typeof bildirimGoster === 'function') {
             bildirimGoster('Belge hazırlandı! Açılır pencere engelleyicisi açıksa bildirimdeki butona tıklayabilirsiniz.', 'bilgi');
         }
+        return;
+    }
+    try {
+        const blobUrl = URL.createObjectURL(await yetkiliDosyaBlobGetir(dosyaYolu, false));
+        win.location.href = blobUrl;
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (error) {
+        win.close();
+        if (typeof bildirimGoster === 'function') {
+            bildirimGoster(error.message || 'Belge açılamadı.', 'hata');
+        }
     }
 };
 
-window.dosyayiIndir = function(dosyaYolu, dosyaAdi) {
+window.dosyayiIndir = async function(dosyaYolu, dosyaAdi) {
     if (!dosyaYolu) return;
-    const url = window.dosyaIndirUrl(dosyaYolu, true);
-    const a = document.createElement('a');
-    a.href = url;
-    if (dosyaAdi) a.download = dosyaAdi;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => a.remove(), 500);
+    try {
+        const blobUrl = URL.createObjectURL(await yetkiliDosyaBlobGetir(dosyaYolu, true));
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = dosyaAdi || '';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (error) {
+        if (typeof bildirimGoster === 'function') {
+            bildirimGoster(error.message || 'Belge indirilemedi.', 'hata');
+        }
+    }
 };
 
 
@@ -189,9 +222,10 @@ window.dosyayiIndir = function(dosyaYolu, dosyaAdi) {
             const url = endpoint.startsWith('http') ? endpoint : `${API}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
             const opts = { ...options };
             opts.headers = { ...opts.headers };
+            opts.credentials = 'include';
 
             // Oturum token'ı varsa başlığa ekle
-            const token = window.sessionStorage.getItem('oturum_token') || window.localStorage.getItem('oturum_token');
+            const token = '';
             if (token && !opts.headers['Authorization']) {
                 opts.headers['Authorization'] = `Bearer ${token}`;
             }
@@ -1046,7 +1080,7 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
         }
 
         function ilerlemeTakipEt(job_id, tamamlaninca) {
-            fetch(`${API}/islem-durumu/${job_id}`).then(r => r.json()).then(durum => {
+            fetch(`${API}/islem-durumu/${job_id}`, { credentials: 'include' }).then(r => r.json()).then(durum => {
                 if(durum.durum === 'tamamlandi') {
                     yuklemeGizle();
 
@@ -1746,7 +1780,7 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
         }
 
         function verileriYukle() {
-            fetch(`${API}/ogrenciler`).then(res => res.json()).then(veri => {
+            fetch(`${API}/ogrenciler`, { credentials: 'include' }).then(res => res.json()).then(veri => {
                 ogrenciListesi = veri.ogrenciler || [];
                 window.ogrenciListesi = ogrenciListesi; // Modal için global scope
                 window.dispatchEvent(new CustomEvent('ogrenciler-guncellendi')); // Alpine'ı tetikle
@@ -1767,7 +1801,7 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
         }
         
         function izinDilekcesiSablonuOlustur() {
-            fetch(`${API}/pdf-izin-sablon`, { method: 'POST' })
+            fetch(`${API}/pdf-izin-sablon`, { method: 'POST', credentials: 'include' })
             .then(res => res.json()).then(sonuc => {
                 if(sonuc.basarili && sonuc.job_id) {
                     ilerlemeTakipEt(sonuc.job_id);
@@ -1817,7 +1851,7 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
                 ozursuz_str: ozsuz_str
             };
 
-            fetch(`${API}/pdf-veli-formu`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(veri) })
+            fetch(`${API}/pdf-veli-formu`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(veri) })
             .then(res => res.json()).then(sonuc => {
                 if(sonuc.basarili && sonuc.job_id) {
                     ilerlemeTakipEt(sonuc.job_id, () => { geciciDevamsizliklar = []; seciliDevamsizliklar.forEach(d => d.secili = false); aktifTakvimiCiz(); onizlemeGuncelle(); });
@@ -1830,7 +1864,7 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
         // --- 5. YAZI TEBLİĞİ VE AYARLAR ---
                
         function personelleriYukle() {
-            return fetch(`${API}/personeller?t=${new Date().getTime()}`).then(res => res.json()).then(veri => {
+            return fetch(`${API}/personeller?t=${new Date().getTime()}`, { credentials: 'include' }).then(res => res.json()).then(veri => {
                 try {
                     tumPersoneller = veri.personeller.map(p => ({ ...p, secili: false, manuelEklendi: false }));
                     window.tumPersoneller = tumPersoneller;

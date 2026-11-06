@@ -78,7 +78,7 @@ def kurulum_durumu():
         return {"basarili": False, "mesaj": str(e), "kurulu": False, "kurulum_yapildi": False}
 
 @router.get("/auth/personeller-ozet")
-def personeller_ozet():
+def personeller_ozet(aktif_kullanici = Depends(get_aktif_kullanici)):
     """İlk kurulum veya kullanıcı ekleme için okul personeli listesini döner."""
     try:
         db.cursor.execute("SELECT rowid, ad_soyad, COALESCE(unvan, ''), COALESCE(gorev, ''), COALESCE(brans, '') FROM personel WHERE aktif = 1 ORDER BY ad_soyad")
@@ -100,6 +100,12 @@ def personeller_ozet():
 def ilk_kurulum(veri: IlkKurulumRequest, request: Request, response: Response):
     """Sistemin ilk dokunulmaz Süper Yöneticisini tanımlar."""
     try:
+        istemci = request.client.host if request.client else ""
+        if istemci not in ("127.0.0.1", "::1", "localhost", "testclient"):
+            raise HTTPException(
+                status_code=403,
+                detail="İlk kurulum yalnızca ana bilgisayarda yapılabilir."
+            )
         db.cursor.execute("SELECT COUNT(*) FROM kullanicilar WHERE super_admin_mi = 1 AND aktif = 1")
         if (db.cursor.fetchone()[0] or 0) > 0:
             raise HTTPException(status_code=400, detail="İlk kurulum zaten tamamlanmış. Sistemde zaten bir Süper Yönetici hesabı mevcuttur.")
@@ -163,7 +169,7 @@ def ilk_kurulum(veri: IlkKurulumRequest, request: Request, response: Response):
         db.conn.commit()
 
         denetim_kaydi_ekle(yeni_id, k_adi, ad_soyad, "Güvenlik", "İlk Kurulum", "Sistemin ilk Süper Yöneticisi oluşturuldu.", client_ip)
-        response.set_cookie(key="session_token", value=token, max_age=30*24*3600, path="/", samesite="lax", httponly=False)
+        response.set_cookie(key="session_token", value=token, max_age=30*24*3600, path="/", samesite="lax", httponly=True)
 
 
         return {
@@ -251,7 +257,7 @@ def giris(veri: GirisRequest, request: Request, response: Response):
 
         denetim_kaydi_ekle(k_id, db_k_adi, ad_soyad, "Güvenlik", "Giriş Yapıldı", f"Sisteme giriş yapıldı (Beni Hatırla: {'Evet' if veri.beni_hatirla else 'Hayır'}).", client_ip)
         max_yas = 30 * 24 * 3600 if veri.beni_hatirla else 24 * 3600
-        response.set_cookie(key="session_token", value=token, max_age=max_yas, path="/", samesite="lax", httponly=False)
+        response.set_cookie(key="session_token", value=token, max_age=max_yas, path="/", samesite="lax", httponly=True)
 
 
         return {

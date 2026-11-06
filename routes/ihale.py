@@ -1,4 +1,4 @@
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, BackgroundTasks, Body, Request
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, BackgroundTasks, Body, Request, Depends
 
 from fastapi.responses import JSONResponse, FileResponse
 
@@ -24,7 +24,7 @@ import logging
 
 from araclar import VeriAraclari
 
-from dependencies import db, yollar, ayarlar, islem_logla, create_job, update_job, get_job, GLOBAL_ISLEMLER, islem_durumlari
+from dependencies import db, yollar, ayarlar, islem_logla, create_job, update_job, get_job, GLOBAL_ISLEMLER, islem_durumlari, yetki_gerekli
 
 from utils import *
 
@@ -34,7 +34,7 @@ from typing import Dict
 
 
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(yetki_gerekli("ihale"))])
 
 
 
@@ -501,6 +501,5 @@ async def ihale_tekli_belge(request: Request, background_tasks: BackgroundTasks 
         logging.error(f"Tekli belge hatasi: {e}\n{traceback.format_exc()}")
 
         return {"basarili": False, "mesaj": f"Hata: {e}"}
-
 
 

@@ -2,7 +2,9 @@ from fastapi import APIRouter, File, UploadFile, BackgroundTasks, Form, Body, HT
 from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel
 from typing import List, Optional
-import os, json, re, tempfile, shutil, uuid
+import os, json, re, tempfile, shutil, uuid, ipaddress, socket
+from pathlib import Path
+from urllib.parse import urlsplit
 import pandas as pd
 from datetime import datetime, timedelta
 from veritabani import VeritabaniYoneticisi
@@ -11,10 +13,28 @@ from excel_motoru import ExcelMotoru
 from pdf_motoru import PDFYoneticisi
 import logging
 from araclar import VeriAraclari
-from dependencies import db, yollar, ayarlar, islem_logla, islem_loglari, create_job, update_job, get_job, GLOBAL_ISLEMLER, islem_durumlari, get_aktif_kullanici
+from dependencies import db, yollar, ayarlar, islem_logla, islem_loglari, create_job, update_job, get_job, GLOBAL_ISLEMLER, islem_durumlari, get_aktif_kullanici, yetki_gerekli
 from utils import *
 
 router = APIRouter()
+MAKS_LOGO_BOYUTU = 5 * 1024 * 1024
+
+def _logo_icerigi_gecerli_mi(uzanti: str, icerik: bytes) -> bool:
+    imzalar = {
+        ".png": b"\x89PNG\r\n\x1a\n",
+        ".jpg": b"\xff\xd8\xff",
+        ".jpeg": b"\xff\xd8\xff",
+        ".ico": b"\x00\x00\x01\x00",
+    }
+    if uzanti in imzalar:
+        return icerik.startswith(imzalar[uzanti])
+    if uzanti == ".svg":
+        try:
+            metin = icerik.decode("utf-8-sig", errors="strict").lstrip()
+            return "<svg" in metin[:1024].lower()
+        except UnicodeDecodeError:
+            return False
+    return False
 
 @router.get("/versiyon")
 def versiyon_getir():
@@ -55,16 +75,15 @@ def dosya_indir(
 
     gercek_yol = os.path.normpath(os.path.abspath(yol))
 
-    ana_proje_dizini = os.path.normpath(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
     izin_verilen_dizinler = [
-        os.path.normpath(os.path.abspath(yollar.get("VERI_DIZINI", ""))),
-        os.path.normpath(os.path.abspath(yollar.get("PDF", ""))),
-        os.path.normpath(os.path.abspath(yollar.get("YEDEK", ""))),
-        os.path.normpath(os.path.abspath(tempfile.gettempdir())),
-        ana_proje_dizini
+        Path(yollar["PDF"]).resolve(),
+        Path(yollar["ANA"]).resolve() / "PDF_Ciktilari",
     ]
-
-    guvenli = any(gercek_yol.startswith(dizin) for dizin in izin_verilen_dizinler if dizin)
+    dosya_yolu = Path(gercek_yol).resolve()
+    guvenli = any(
+        dosya_yolu == dizin or dizin in dosya_yolu.parents
+        for dizin in izin_verilen_dizinler
+    )
     if not guvenli or not os.path.isfile(gercek_yol):
         raise HTTPException(status_code=404, detail="Belirtilen dosya bulunamadı veya erişim yetkiniz yok.")
 
@@ -89,7 +108,7 @@ def dosya_indir(
     )
 
 @router.get("/loglar")
-def loglari_getir():
+def loglari_getir(aktif_kullanici=Depends(yetki_gerekli("admin"))):
     try:
         with open(yollar["LOG"], "r", encoding="utf-8") as dosya:
             kayitlar = [json.loads(satir) for satir in dosya if satir.strip()]
@@ -99,7 +118,7 @@ def loglari_getir():
 
 
 @router.delete("/loglar")
-def loglari_temizle():
+def loglari_temizle(aktif_kullanici=Depends(yetki_gerekli("admin"))):
     islem_loglari.clear()
     try:
         open(yollar["LOG"], "w", encoding="utf-8").close()
@@ -149,6 +168,21 @@ def baglanti_test_et(veri: BaglantiTestModel):
         adres = f"http://{adres}"
     if ":" not in adres.replace("http://", "").replace("https://", ""):
         adres = f"{adres}:8000"
+    parcalar = urlsplit(adres)
+    if parcalar.scheme not in ("http", "https") or not parcalar.hostname:
+        return {"basarili": False, "tam_adres": adres, "mesaj": "Geçersiz sunucu adresi."}
+    try:
+        adresler = {
+            ipaddress.ip_address(kayit[4][0])
+            for kayit in socket.getaddrinfo(parcalar.hostname, parcalar.port or 80, type=socket.SOCK_STREAM)
+        }
+        if not adresler or any(
+            ip.is_loopback or ip.is_link_local or ip.is_unspecified or not ip.is_private
+            for ip in adresler
+        ):
+            return {"basarili": False, "tam_adres": adres, "mesaj": "Yalnızca özel yerel ağ adresleri test edilebilir."}
+    except (ValueError, socket.gaierror):
+        return {"basarili": False, "tam_adres": adres, "mesaj": "Sunucu adresi çözümlenemedi."}
         
     test_url = f"{adres}/auth/kurulum-durumu"
     try:
@@ -176,7 +210,7 @@ def ayarlar_getir():
 
 
 @router.post("/ayarlar-kaydet")
-async def ayarlar_kaydet(request: Request):
+async def ayarlar_kaydet(request: Request, aktif_kullanici=Depends(yetki_gerekli("admin"))):
     try:
         yeni = await request.json()
     except Exception:
@@ -190,14 +224,24 @@ async def ayarlar_kaydet(request: Request):
 
 
 @router.post("/logo-yukle")
-async def logo_yukle(tur: str = Form(...), dosya: UploadFile = File(...)):
+async def logo_yukle(tur: str = Form(...), dosya: UploadFile = File(...), aktif_kullanici=Depends(yetki_gerekli("admin"))):
     """tur: 'meb' veya 'okul'"""
+    if tur not in ("meb", "okul"):
+        raise HTTPException(status_code=400, detail="Geçersiz logo türü.")
+    uzanti = Path(dosya.filename or "").suffix.lower()
+    if uzanti not in (".png", ".jpg", ".jpeg", ".ico", ".svg"):
+        raise HTTPException(status_code=400, detail="Yalnızca PNG, JPG, JPEG, ICO veya SVG yüklenebilir.")
+    icerik = await dosya.read(MAKS_LOGO_BOYUTU + 1)
+    if len(icerik) > MAKS_LOGO_BOYUTU:
+        raise HTTPException(status_code=413, detail="Logo dosyası 5 MB'dan büyük olamaz.")
+    if not _logo_icerigi_gecerli_mi(uzanti, icerik):
+        raise HTTPException(status_code=400, detail="Logo dosyasının içerik türü doğrulanamadı.")
     hedef_klasor = yollar["MEB_LOGO"] if tur == "meb" else yollar["OKUL_LOGO"]
     if not os.path.exists(hedef_klasor):
         os.makedirs(hedef_klasor)
-    hedef_yol = os.path.join(hedef_klasor, dosya.filename)
+    hedef_yol = os.path.join(hedef_klasor, f"{uuid.uuid4().hex}{uzanti}")
     with open(hedef_yol, "wb") as buffer:
-        shutil.copyfileobj(dosya.file, buffer)
+        buffer.write(icerik)
 
     ayar = ayarlari_al()
     anahtar = "meb_logosu" if tur == "meb" else "okul_logosu"
@@ -207,7 +251,7 @@ async def logo_yukle(tur: str = Form(...), dosya: UploadFile = File(...)):
 
 
 @router.post("/yedek-al")
-def yedek_al():
+def yedek_al(aktif_kullanici=Depends(yetki_gerekli("admin"))):
     ayar = ayarlari_al()
     basarili, hata = SistemMotoru.yedek_al(yollar["DB"], ayar, yollar["YEDEK"])
     if basarili:
@@ -220,13 +264,13 @@ def yedek_al():
 
 
 @router.get("/yedekler-listele")
-def yedekler_listele():
+def yedekler_listele(aktif_kullanici=Depends(yetki_gerekli("admin"))):
     ayar = ayarlari_al()
     return {"yedekler": SistemMotoru.yedekleri_listele(ayar, yollar["YEDEK"])}
 
 
 @router.post("/yedek-geri-yukle")
-async def yedek_geri_yukle(request: Request):
+async def yedek_geri_yukle(request: Request, aktif_kullanici=Depends(yetki_gerekli("admin"))):
     veri = await request.json()
     ayar = ayarlari_al()
     hedef_klasor = ayar.get("yedek_kayit_klasoru", yollar["YEDEK"])
@@ -274,7 +318,7 @@ def son_islemi_geri_al():
 
 
 @router.delete("/veritabani-sifirla")
-def veritabani_sifirla():
+def veritabani_sifirla(aktif_kullanici=Depends(yetki_gerekli("admin"))):
     basarili, hata = SistemMotoru.yedek_al(db.db_yolu, ayarlari_al(), yollar["YEDEK"])
     if not basarili:
         return {"basarili": False, "mesaj": f"Sıfırlama öncesi yedek alınamadı: {hata}"}
@@ -317,8 +361,6 @@ def geri_bildirim_gonder(veri: GeriBildirim):
         import ssl
         import logging
         ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
         
         req = urllib.request.Request(
             GERI_BILDIRIM_URL,
@@ -334,7 +376,7 @@ def geri_bildirim_gonder(veri: GeriBildirim):
         return {"basarili": False, "mesaj": f"Mesaj gönderilirken hata oluştu (Lütfen app.log dosyasını kontrol edin)"}
 
 @router.post("/arsivle")
-async def arsivle_sistem(request: Request):
+async def arsivle_sistem(request: Request, aktif_kullanici=Depends(yetki_gerekli("admin"))):
     data = await request.json()
     arsiv_adi = data.get("arsiv_adi", "Arsiv")
     
@@ -365,7 +407,7 @@ async def arsivle_sistem(request: Request):
 
 
 @router.get("/sistem-teshis")
-def sistem_teshis_getir():
+def sistem_teshis_getir(aktif_kullanici=Depends(yetki_gerekli("admin"))):
     """Sistem sağlığı, SQLite bütünlük ve kayıt teşhis verilerini döndürür."""
     import platform
     try:
@@ -404,6 +446,18 @@ def sistem_teshis_getir():
         except Exception as ce:
             logging.warning(f"Kayıt sayısı sorgu uyarısı: {ce}")
 
+        durum_kayitlari = {}
+        try:
+            db.cursor.execute(
+                "SELECT anahtar, deger, guncellenme_tarihi FROM sistem_durum_kayitlari"
+            )
+            durum_kayitlari = {
+                anahtar: {"deger": deger, "tarih": tarih}
+                for anahtar, deger, tarih in db.cursor.fetchall()
+            }
+        except Exception as de:
+            logging.warning(f"Sistem durum kayıtları okunamadı: {de}")
+
         return {
             "basarili": True,
             "veritabani": {
@@ -415,7 +469,10 @@ def sistem_teshis_getir():
                 "devamsizlik_sayisi": devamsizlik_sayisi,
                 "personel_sayisi": personel_sayisi,
                 "evrak_sayisi": evrak_sayisi,
-                "snapshot_var": getattr(db, "_son_snapshot", None) is not None
+                "snapshot_var": getattr(db, "_son_snapshot", None) is not None,
+                "migration_surumu": db.cursor.execute("PRAGMA user_version").fetchone()[0],
+                "durum_kayitlari": durum_kayitlari,
+                "litestream_replica": os.environ.get("YOKLAMA_REPLICA_PATH", "")
             },
             "sistem": {
                 "python_versiyon": platform.python_version(),
@@ -427,4 +484,3 @@ def sistem_teshis_getir():
     except Exception as e:
         logging.error(f"/sistem-teshis genel hatası: {e}")
         return {"basarili": False, "mesaj": f"Sistem teşhis hatası: {e}"}
-
