@@ -1,5 +1,5 @@
 #define MyAppName "Elektronik Okul"
-#define MyAppVersion "2.3.5"
+#define MyAppVersion "2.3.6"
 #define MyAppPublisher "Elektronik Okul"
 #define MyAppExeName "Elektronik Okul.exe"
 

@@ -18,6 +18,7 @@ class SistemMotoru:
             "OKUL_LOGO": os.path.join(ana_klasor, "Logolar", "Okul"),
             "DB": os.path.join(ana_klasor, "yoklama_veritabani.db"),
             "AYARLAR": os.path.join(ana_klasor, "yoklama_ayarlar.json"),
+            "BAGLANTI_AYARLARI": os.path.join(ana_klasor, "baglanti_ayarlari.json"),
             "LOG": os.path.join(ana_klasor, "sistem_hatalari.log")
         }
         
@@ -47,6 +48,30 @@ class SistemMotoru:
             with open(ayar_dosyasi, 'w', encoding='utf-8') as f: json.dump(ayarlar, f, ensure_ascii=False, indent=4)
         except Exception as e:
             logging.error(f"ayarlari_kaydet hatasi: {e}")
+
+    @staticmethod
+    def baglanti_ayarlarini_al(yol=None):
+        """İstemci/Sunucu bağlantı ayarlarını okur."""
+        dosya = yol or os.path.join(os.path.expanduser("~"), "YoklamaOtomasyonuVerileri", "baglanti_ayarlari.json")
+        if os.path.exists(dosya):
+            try:
+                with open(dosya, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception as e:
+                logging.error(f"baglanti_ayarlari okunamadi: {e}")
+        return {"mod": "otomatik", "sunucu_adresi": ""}
+
+    @staticmethod
+    def baglanti_ayarlarini_kaydet(ayarlar, yol=None):
+        """İstemci/Sunucu bağlantı ayarlarını kaydeder."""
+        dosya = yol or os.path.join(os.path.expanduser("~"), "YoklamaOtomasyonuVerileri", "baglanti_ayarlari.json")
+        try:
+            with open(dosya, "w", encoding="utf-8") as f:
+                json.dump(ayarlar, f, ensure_ascii=False, indent=4)
+            return True
+        except Exception as e:
+            logging.error(f"baglanti_ayarlari kaydedilemedi: {e}")
+            return False
 
     @staticmethod
     def yedek_al(db_yolu, ayarlar, varsayilan_yedek_klasoru):
