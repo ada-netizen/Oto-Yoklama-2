@@ -139,7 +139,7 @@ def test_round_trip_tam_yedek_kurtarma(isolated_database, tmp_path):
     2. Tam Yedek Excel olarak indirilir.
     3. Veritabanındaki 'personel' tablosu TAMAMEN SİLİNİR (Simüle Edilmiş Veri Kaybı).
     4. İndirilen Tam Yedek Excel geri yüklenir.
-    5. Tüm 24 alanın %100 kayıpsız geri geldiği doğrulanır.
+    5. Tüm 25 alanın %100 kayıpsız geri geldiği doğrulanır.
     """
     _ornek_personelleri_ekle(isolated_database)
 
@@ -162,7 +162,7 @@ def test_round_trip_tam_yedek_kurtarma(isolated_database, tmp_path):
     assert "tam yedeğinden" in sonuc["mesaj"]
     assert "3 personel" in sonuc["mesaj"]
 
-    # 4. Veritabanını 24 alan bazında sorgula ve karşılaştır
+    # 4. Veritabanını 25 alan bazında sorgula ve karşılaştır
     isolated_database.cursor.execute("""
         SELECT ad_soyad, tc_no, unvan, brans, gorev, grup, il_ilce, kurum_adi,
                kurum_kodu, kurumda_baslama, kariyer, kademe_derece, ogrenim_durumu,
@@ -233,7 +233,7 @@ def test_ozet_excel_yukleme_uyumlulugu(isolated_database, tmp_path):
 
 
 def test_veritabani_yedek_yukleme_secenegi(isolated_database, tmp_path):
-    """'veritabani_yedek' yukleme_tipi parametresiyle 24 alanlı yedeğin %100 eksiksiz geri yüklendiği doğrulanır."""
+    """'veritabani_yedek' yukleme_tipi parametresiyle 25 alanlı yedeğin %100 eksiksiz geri yüklendiği doğrulanır."""
     _ornek_personelleri_ekle(isolated_database)
 
     resp = client.get("/personel-excel-indir?format=tam")
@@ -247,7 +247,38 @@ def test_veritabani_yedek_yukleme_secenegi(isolated_database, tmp_path):
     # yukleme_tipi='veritabani_yedek' ile yükle
     sonuc = _personel_excel_yukle_dogrudan(yedek_dosyasi, ".xlsx", yukleme_tipi="veritabani_yedek")
     assert sonuc["basarili"] is True
-    assert "tam yedeğinden (24 alan) eksiksiz geri yüklendi" in sonuc["mesaj"]
+    assert "tam yedeğinden (25 alan) eksiksiz geri yüklendi" in sonuc["mesaj"]
 
+    isolated_database.cursor.execute("SELECT COUNT(*) FROM personel")
+    assert isolated_database.cursor.fetchone()[0] == 3
+
+
+def test_personel_excel_onizleme_onaydan_once_kaydetmez(isolated_database, tmp_path):
+    """Önizleme veritabanını değiştirmez; onay sonrası kayıt yapılır."""
+    _ornek_personelleri_ekle(isolated_database)
+    resp = client.get("/personel-excel-indir?format=tam")
+    assert resp.status_code == 200
+    yedek_dosyasi = str(tmp_path / "ciktilar" / "Personel_Veritabani_Tam_Yedek.xlsx")
+
+    isolated_database.cursor.execute("DELETE FROM personel")
+    isolated_database.conn.commit()
+
+    with open(yedek_dosyasi, "rb") as dosya:
+        onizleme = client.post(
+            "/personel-excel-onizle",
+            files={"dosya": ("Personel_Veritabani_Tam_Yedek.xlsx", dosya, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={"yukleme_tipi": "veritabani_yedek"},
+        )
+
+    assert onizleme.status_code == 200
+    onizleme_verisi = onizleme.json()
+    assert onizleme_verisi["basarili"] is True
+    assert onizleme_verisi["toplam"] == 3
+    isolated_database.cursor.execute("SELECT COUNT(*) FROM personel")
+    assert isolated_database.cursor.fetchone()[0] == 0
+
+    onay = client.post("/personel-import-onayla", json={"onizleme_id": onizleme_verisi["onizleme_id"]})
+    assert onay.status_code == 200
+    assert onay.json()["basarili"] is True
     isolated_database.cursor.execute("SELECT COUNT(*) FROM personel")
     assert isolated_database.cursor.fetchone()[0] == 3

@@ -54,7 +54,7 @@
         <div style="padding: 22px 24px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 18px;">
             
             <!-- ============================================================== -->
-            <!-- SEKME 0: SİSTEM VERİTABANI EXCEL YEDEĞİ (24 ALAN)              -->
+            <!-- SEKME 0: SİSTEM VERİTABANI EXCEL YEDEĞİ (25 ALAN)              -->
             <!-- ============================================================== -->
             <div x-show="aktifSekme === 'veritabani_yedek'" style="display: flex; flex-direction: column; gap: 18px;">
                 <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 10px; padding: 13px 16px; font-size: 12px; color: var(--fg-main); display: flex; align-items: flex-start; gap: 12px;">
@@ -62,7 +62,7 @@
                         <i data-lucide="shield-check" height="15" width="15"></i>
                     </div>
                     <div style="line-height: 1.5;">
-                        <strong style="color: #10b981;">Tam Veritabanı Yedeği Geri Yükleme (Önerilen):</strong> Sistemden daha önce <em>"Veritabanı Yedeği İndir"</em> butonuyla indirdiğiniz 24 sütunluk <strong>Personel_Veritabani_Tam_Yedek.xlsx</strong> dosyasını buradan tek tıkla geri yükleyebilirsiniz. MEBBİS'e tekrar girmeye gerek kalmadan tüm Kadrolu ve Görevlendirme personeller; T.C. Kimlik, Derece/Kademe, Branş, Kariyer, İletişim, Sicil ve Aktiflik durumlarıyla sıfır kayıpla aktarılır.
+                        <strong style="color: #10b981;">Tam Veritabanı Yedeği Geri Yükleme (Önerilen):</strong> Sistemden daha önce <em>"Veritabanı Yedeği İndir"</em> butonuyla indirdiğiniz 25 sütunluk <strong>Personel_Veritabani_Tam_Yedek.xlsx</strong> dosyasını buradan tek tıkla geri yükleyebilirsiniz. MEBBİS'e tekrar girmeye gerek kalmadan tüm Kadrolu ve Görevlendirme personeller; T.C. Kimlik, Derece/Kademe, Branş, Kariyer, İletişim, Sicil ve Aktiflik durumlarıyla sıfır kayıpla aktarılır.
                     </div>
                 </div>
 
@@ -73,7 +73,7 @@
                     <div style="max-width: 480px;">
                         <div style="font-size: 15px; font-weight: 800; color: var(--fg-main);">Personel Veritabanı Excel Yedeğini Seçin</div>
                         <div style="font-size: 12px; color: var(--fg-sub); margin-top: 5px; line-height: 1.5;">
-                            İndirdiğiniz <strong>Personel_Veritabani_Tam_Yedek.xlsx</strong> dosyasını buraya sürükleyip bırakabilir veya dosya seçerek hemen yükleyebilirsiniz.
+                            İndirdiğiniz 25 sütunlu <strong>Personel_Veritabani_Tam_Yedek.xlsx</strong> dosyasını buraya sürükleyip bırakabilir veya dosya seçerek hemen yükleyebilirsiniz.
                         </div>
                     </div>
                     <input type="file" id="personel_yedek_file_input" accept=".xlsx, .xls" style="display: none;" onchange="personelDosyaSecildi(event, 'veritabani_yedek')">

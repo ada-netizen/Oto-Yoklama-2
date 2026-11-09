@@ -12,58 +12,57 @@
 
 
 
-        function personelDosyaSecildi(event, tip) {
+        async function personelDosyaSecildi(event, tip) {
+            const dosya = event.target.files[0];
+            if (!dosya) return;
 
-            const dosya = event.target.files[0]; if (!dosya) return;
-
-            const formData = new FormData(); formData.append("dosya", dosya);
-
+            const formData = new FormData();
+            formData.append("dosya", dosya);
             if (tip) formData.append("yukleme_tipi", tip);
 
-
-
-            let yuklemeMesaji = "Personel listesi işleniyor...";
-
-            if (tip === 'mebbis_gorevlendirme') yuklemeMesaji = "Görevlendirme personel listesi işleniyor...";
-
-            else if (tip === 'veritabani_yedek' || tip === 'sistem_yedek') yuklemeMesaji = "Personel veritabanı tam yedeği (24 alan) geri yükleniyor...";
-
-            yuklemeGoster(yuklemeMesaji);
-
-            fetch(`${API}/personel-excel-yukle`, { method: 'POST', body: formData }).then(r => r.json()).then(v => {
-
-                if (v.basarili && v.job_id) {
-
-                    ilerlemeTakipEt(v.job_id, () => {
-
-                        modalKapat('personel_yukleme_modal');
-
-                        if (window.personelleriYukle) window.personelleriYukle();
-
-                    });
-
-                } else if (v.basarili) {
-
-                    bildirimGoster(v.mesaj || "Personeller başarıyla yüklendi.", "bilgi");
-
-                    modalKapat('personel_yukleme_modal');
-
-                    if (window.personelleriYukle) window.personelleriYukle();
-
-                } else {
-
-                    bildirimGoster(v.mesaj, "hata");
-
+            yuklemeGoster("Personel dosyası önizleme için okunuyor...");
+            try {
+                const onizlemeResp = await fetch(`${API}/personel-excel-onizle`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const onizleme = await onizlemeResp.json();
+                if (!onizleme.basarili) {
+                    bildirimGoster(onizleme.mesaj || "Dosya önizlenemedi.", "hata");
+                    return;
                 }
 
+                const onay = await modernOnayGoster(
+                    "Personel aktarımını onayla",
+                    `${onizleme.toplam} personel bulundu. Önizlemeyi onaylayıp veritabanına aktarmak istiyor musunuz?`,
+                    "soru"
+                );
+                if (!onay) {
+                    bildirimGoster("Personel aktarımı iptal edildi.", "uyari");
+                    return;
+                }
+
+                yuklemeGoster("Personeller veritabanına aktarılıyor...");
+                const aktarim = await fetch(`${API}/personel-import-onayla`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ onizleme_id: onizleme.onizleme_id })
+                });
+                const sonuc = await aktarim.json();
+                if (!sonuc.basarili) {
+                    bildirimGoster(sonuc.mesaj || "Personel aktarımı başarısız oldu.", "hata");
+                    return;
+                }
+
+                bildirimGoster(sonuc.mesaj || "Personeller başarıyla yüklendi.", "bilgi");
+                modalKapat('personel_yukleme_modal');
+                if (window.personelleriYukle) window.personelleriYukle();
+            } catch (err) {
+                bildirimGoster(err.message || "Bağlantı hatası! Sunucuyu kontrol edin.", "hata");
+            } finally {
                 if (event && event.target) event.target.value = '';
-
-            }).catch(err => { 
-
-                bildirimGoster(err.message || "Bağlantı hatası! Sunucuyu kontrol edin.", "hata"); 
-
-            }).finally(() => yuklemeGizle());
-
+                yuklemeGizle();
+            }
         }
 
         window.personelDosyaSecildi = personelDosyaSecildi;

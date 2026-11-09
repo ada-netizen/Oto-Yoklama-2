@@ -8,13 +8,20 @@ from datetime import datetime, timedelta
 from veritabani import VeritabaniYoneticisi
 from sistem_motoru import SistemMotoru
 from excel_motoru import ExcelMotoru
+from personel_parserleri import PersonelParserHatasi, mebbis_personel_listesi_oku
 from pdf_motoru import PDFYoneticisi
 import logging
 from araclar import VeriAraclari
+from models import PersonelRequest, PersonelGuncelleRequest
 from dependencies import db, yollar, ayarlar, islem_logla, create_job, update_job, get_job, GLOBAL_ISLEMLER, islem_durumlari
-from utils import *
-from utils import _excel_sutunu_bul
-from utils import _personel_grup_tahmin_et
+from utils import (
+    _excel_sutunu_bul,
+    _personel_grup_tahmin_et,
+    ayarlari_al,
+    dosyayi_otomatik_ac,
+    excel_yukleme_dogrula,
+    pdf_klasoru_hazirla,
+)
 from mevzuat_kurallari import ogretmen_mi, mevzuat_bilgisi_al, tum_mevzuat_ozeti, PERSONEL_DURUMLARI_REHBERI, hesapla_personel_terfi_durumu
 
 from dependencies import yetkilerden_biri_gerekli
@@ -198,27 +205,25 @@ def _personelleri_veritabanina_kaydet(liste, kaynak_adi="Personel"):
     return {"basarili": True, "mesaj": mesaj, "eklenen": eklenen, "guncellenen": guncellenen}
 
 
-def _personel_excel_yukle_dogrudan(temp_yol, uzanti, yukleme_tipi=None):
+def _personel_excel_yukle_dogrudan(temp_yol, uzanti, yukleme_tipi=None, onizleme=False):
     """Hazırlanmış personel dosyasını okur ve UPSERT mantığıyla kaydeder."""
     try:
-        # 0. Sistem Veritabanı Tam Yedeği Formatı (24 Sütunluk Kesintisiz Geri Yükleme)
+        # 0. Sistem Veritabanı Tam Yedeği Formatı (25 Sütunluk Kesintisiz Geri Yükleme)
         if yukleme_tipi in ('veritabani_yedek', 'sistem_yedek'):
-            # MEBBİS kontrollerini atla, doğrudan tam 24 alanlı standart tablo okumasına geç
+            # MEBBİS kontrollerini atla, doğrudan tam 25 alanlı standart tablo okumasına geç
             pass
         else:
-            # 1. MEBBİS Görevlendirme Formatı Kontrolü
-            if yukleme_tipi == 'mebbis_gorevlendirme' or ExcelMotoru.mebbis_gorevlendirme_mi(temp_yol):
-                mebbis_liste = ExcelMotoru.mebbis_gorevlendirme_personel_oku(temp_yol)
-                if not mebbis_liste:
-                    return {"basarili": False, "mesaj": "MEBBİS Görevlendirme personel tablosu boş veya okunamadı."}
-                return _personelleri_veritabanina_kaydet(mebbis_liste, "MEBBİS Görevlendirme")
+            # MEBBİS formatı parser adapter tarafından seçilir.
+            try:
+                mebbis_sonucu = mebbis_personel_listesi_oku(temp_yol, yukleme_tipi)
+            except PersonelParserHatasi as e:
+                return {"basarili": False, "mesaj": str(e)}
 
-            # 2. MEBBİS Kadrolu Formatı Kontrolü (Düzensiz / Çok Satırlı / Kayan Sütunlar)
-            if yukleme_tipi == 'mebbis_kadrolu' or ExcelMotoru.mebbis_mi_kontrol_et(temp_yol):
-                mebbis_liste = ExcelMotoru.mebbis_personel_oku(temp_yol)
-                if not mebbis_liste:
-                    return {"basarili": False, "mesaj": "MEBBİS personel listesi boş veya okunamadı."}
-                return _personelleri_veritabanina_kaydet(mebbis_liste, "MEBBİS Kadrolu")
+            if mebbis_sonucu:
+                mebbis_liste, kaynak_adi = mebbis_sonucu
+                if onizleme:
+                    return {"basarili": True, "onizleme": True, "personeller": mebbis_liste, "toplam": len(mebbis_liste)}
+                return _personelleri_veritabanina_kaydet(mebbis_liste, kaynak_adi)
 
             # 3. e-Okul Formatı
             if yukleme_tipi == 'eokul':
@@ -379,11 +384,14 @@ def _personel_excel_yukle_dogrudan(temp_yol, uzanti, yukleme_tipi=None):
         if not yeni_personeller:
             return {"basarili": False, "mesaj": "Excel'de aktarılacak geçerli personel bulunamadı."}
 
+        if onizleme:
+            return {"basarili": True, "onizleme": True, "personeller": yeni_personeller, "toplam": len(yeni_personeller)}
+
         res = _personelleri_veritabanina_kaydet(yeni_personeller, "Personel Tablosu")
         if res.get("basarili"):
             tam_yedek_mi = (tc_sutunu is not None and kariyer_sutunu is not None and kademe_sutunu is not None)
             if tam_yedek_mi or yukleme_tipi in ('veritabani_yedek', 'sistem_yedek'):
-                res["mesaj"] = f"{len(yeni_personeller)} personel veritabanı tam yedeğinden (24 alan) eksiksiz geri yüklendi."
+                res["mesaj"] = f"{len(yeni_personeller)} personel veritabanı tam yedeğinden (25 alan) eksiksiz geri yüklendi."
             elif not tc_sutunu and not kariyer_sutunu:
                 res["mesaj"] = f"{len(yeni_personeller)} personel yüklendi ve gruplandırıldı."
         return res
@@ -432,6 +440,73 @@ async def personel_excel_yukle(
         shutil.copyfileobj(dosya.file, buffer)
     background_tasks.add_task(personel_excel_isleme_gorevi, temp_yol, uzanti, job_id, yukleme_tipi)
     return {"basarili": True, "job_id": job_id}
+
+
+@router.post("/personel-excel-onizle")
+async def personel_excel_onizle(
+    dosya: UploadFile = File(...),
+    yukleme_tipi: Optional[str] = Form(None)
+):
+    """Personel dosyasını okur; kullanıcı onayı gelene kadar veritabanına yazmaz."""
+    uzanti, hata = excel_yukleme_dogrula(dosya)
+    if hata:
+        return {"basarili": False, "mesaj": hata}
+
+    onizleme_id = create_job(mesaj="Personel dosyası önizleme için okunuyor...", yuzde=30)
+    temp_yol = f"temp_personel_onizleme_{onizleme_id}{uzanti}"
+    try:
+        with open(temp_yol, "wb") as buffer:
+            shutil.copyfileobj(dosya.file, buffer)
+        sonuc = _personel_excel_yukle_dogrudan(
+            temp_yol,
+            uzanti,
+            yukleme_tipi=yukleme_tipi,
+            onizleme=True,
+        )
+        if not sonuc.get("basarili"):
+            update_job(onizleme_id, durum="hata", mesaj=sonuc.get("mesaj", "Dosya okunamadı."), yuzde=100)
+            return sonuc
+
+        update_job(onizleme_id, durum="onizleme", mesaj="Kullanıcı onayı bekleniyor.", yuzde=100, personeller=sonuc["personeller"])
+        return {
+            "basarili": True,
+            "onizleme_id": onizleme_id,
+            "toplam": sonuc["toplam"],
+            "personeller": sonuc["personeller"],
+            "mesaj": f"{sonuc['toplam']} personel önizlemeye hazırlandı.",
+        }
+    except Exception as e:
+        logging.error(f"personel_excel_onizle hatası: {e}", exc_info=True)
+        update_job(onizleme_id, durum="hata", mesaj="Dosya önizlenemedi.", yuzde=100)
+        return {"basarili": False, "mesaj": f"Dosya önizlenemedi: {e}"}
+    finally:
+        if os.path.exists(temp_yol):
+            try:
+                os.remove(temp_yol)
+            except OSError:
+                pass
+
+
+class PersonelImportOnayRequest(BaseModel):
+    onizleme_id: str
+
+
+@router.post("/personel-import-onayla")
+def personel_import_onayla(veri: PersonelImportOnayRequest):
+    """Önizlemede gösterilen personelleri kullanıcı onayından sonra kaydeder."""
+    islem = get_job(veri.onizleme_id)
+    if islem.get("durum") != "onizleme" or not islem.get("personeller"):
+        return {"basarili": False, "mesaj": "Önizleme bulunamadı veya süresi doldu."}
+
+    try:
+        sonuc = _personelleri_veritabanina_kaydet(islem["personeller"], "Personel Önizleme Aktarımı")
+        update_job(veri.onizleme_id, durum="tamamlandi", mesaj=sonuc["mesaj"], yuzde=100)
+        islem.pop("personeller", None)
+        return sonuc
+    except Exception as e:
+        logging.error(f"personel_import_onayla hatası: {e}", exc_info=True)
+        update_job(veri.onizleme_id, durum="hata", mesaj="Önizleme aktarımı başarısız.", yuzde=100)
+        return {"basarili": False, "mesaj": f"Önizleme aktarımı başarısız: {e}"}
 
 
 class PersonelPanoRequest(BaseModel):
@@ -787,7 +862,7 @@ def personel_excel_indir(format: str = "ozet", request: Request = None):
             df.to_excel(yol, index=False)
 
         dosyayi_otomatik_ac(yol, request=request)
-        return {"basarili": True, "mesaj": "Veritabanı tam yedeği (24 sütun) Excel dosyası olarak oluşturuldu.", "dosya": yol}
+        return {"basarili": True, "mesaj": "Veritabanı tam yedeği (25 sütun) Excel dosyası olarak oluşturuldu.", "dosya": yol}
 
     else:
         db.cursor.execute("SELECT ad_soyad, brans, gorev, grup FROM personel ORDER BY ad_soyad")
