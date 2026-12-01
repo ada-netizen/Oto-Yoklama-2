@@ -649,6 +649,14 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
                 root.style.setProperty('--dev-ozursuz-fg', '#991B1B'); 
                 root.style.setProperty('--dev-ozurlu-bg', '#FEF3C7'); 
                 root.style.setProperty('--dev-ozurlu-fg', '#92400E'); 
+                root.style.setProperty('--dev-ozurlu-izin-bg', '#DBEAFE');
+                root.style.setProperty('--dev-ozurlu-izin-fg', '#1E40AF');
+                root.style.setProperty('--dev-ozurlu-s-bg', '#DCFCE7');
+                root.style.setProperty('--dev-ozurlu-s-fg', '#166534');
+                root.style.setProperty('--dev-ozurlu-sv-bg', '#F3E8FF');
+                root.style.setProperty('--dev-ozurlu-sv-fg', '#6B21A8');
+                root.style.setProperty('--dev-ozurlu-r-bg', '#CFFAFE');
+                root.style.setProperty('--dev-ozurlu-r-fg', '#155E75');
                 root.style.setProperty('--dev-gec-bg', '#FFEDD5'); 
                 root.style.setProperty('--dev-gec-fg', '#9A3412'); 
                 root.style.setProperty('--dev-faaliyet-bg', '#DBEAFE'); 
@@ -675,6 +683,14 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
                 root.style.setProperty('--dev-ozursuz-fg', '#FCA5A5'); 
                 root.style.setProperty('--dev-ozurlu-bg', '#78350F'); 
                 root.style.setProperty('--dev-ozurlu-fg', '#FDE68A'); 
+                root.style.setProperty('--dev-ozurlu-izin-bg', '#1E3A8A');
+                root.style.setProperty('--dev-ozurlu-izin-fg', '#DBEAFE');
+                root.style.setProperty('--dev-ozurlu-s-bg', '#14532D');
+                root.style.setProperty('--dev-ozurlu-s-fg', '#DCFCE7');
+                root.style.setProperty('--dev-ozurlu-sv-bg', '#581C87');
+                root.style.setProperty('--dev-ozurlu-sv-fg', '#F3E8FF');
+                root.style.setProperty('--dev-ozurlu-r-bg', '#164E63');
+                root.style.setProperty('--dev-ozurlu-r-fg', '#CFFAFE');
                 root.style.setProperty('--dev-gec-bg', '#7C2D12'); 
                 root.style.setProperty('--dev-gec-fg', '#FDBA74'); 
                 root.style.setProperty('--dev-faaliyet-bg', '#1E3A8A'); 
@@ -1482,8 +1498,12 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
                 let ayToplam = 0;
                 for (let gun = 1; gun <= sonGun; gun++) {
                     let dStr = `${gun.toString().padStart(2, '0')}/${item.ayNo.toString().padStart(2, '0')}/${item.yil}`;
-                    let kayitlar = tumKayitlar.filter(k => k.tarih === dStr && ['D', 'ÖY', 'SY'].includes(k.tur.toLocaleUpperCase('tr-TR')));
-                    if (kayitlar.length > 0) ayToplam += parseFloat(kayitlar[0].gun || 1);
+                    let kayitlar = tumKayitlar.filter(k => k.tarih === dStr && takvimdeGosterilebilir(k));
+                    if (kayitlar.length > 0) {
+                        ayToplam += document.getElementById('takvim_ozurlu_goster')?.checked
+                            ? kayitlar.reduce((toplam, kayit) => toplam + (parseFloat(kayit.gun) || 1), 0)
+                            : (parseFloat(kayitlar[0].gun) || 1);
+                    }
                 }
 
                 kart.innerHTML = `
@@ -1510,8 +1530,8 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
                     if (gunHafta === 0 || gunHafta === 6) continue;
 
                     const tarihStr = `${gun.toString().padStart(2, '0')}/${item.ayNo.toString().padStart(2, '0')}/${item.yil}`;
-                    const hedefKayitlar = tumKayitlar.filter(k => k.tarih === tarihStr && ['D', 'ÖY', 'SY'].includes(k.tur.toLocaleUpperCase('tr-TR')));
-                    const kayit = hedefKayitlar.length > 0 ? (hedefKayitlar.find(k => k.secili) || hedefKayitlar[hedefKayitlar.length - 1]) : null;
+                    const hedefKayitlar = tumKayitlar.filter(k => k.tarih === tarihStr && takvimdeGosterilebilir(k));
+                    const kayit = hedefKayitlar.length > 0 ? (hedefKayitlar.find(k => k.secili && dilekceyeAlinabilir(k)) || hedefKayitlar[hedefKayitlar.length - 1]) : null;
 
                     let bg = "var(--bg-main)";
                     let fg = "var(--fg-sub)";
@@ -1519,18 +1539,19 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
                     let extraClass = "";
 
                     if (kayit) {
-                        const tur = kayit.tur.toLocaleUpperCase('tr-TR');
-                        bg = "var(--dev-bg)";
-                        fg = "var(--dev-fg)";
+                        const tur = devamsizlikTuru(kayit);
+                        const renk = takvimKayitRengi(kayit);
+                        bg = renk.bg;
+                        fg = renk.fg;
                         text = `${gun} ${tur}`;
-                        if (kayit.secili) extraClass = "secili-onizleme";
+                        if (kayit.secili && dilekceyeAlinabilir(kayit)) extraClass = "secili-onizleme";
                     }
 
                     const hucre = document.createElement('div');
                     hucre.className = `isi-haritasi-hucre ${extraClass}`;
                     hucre.style.backgroundColor = bg;
                     hucre.style.color = fg;
-                    hucre.title = `${tarihStr}: ${kayit ? kayit.gun + ' gün ' + kayit.tur : 'Devamsızlık Yok'}`;
+                    hucre.title = `${tarihStr}: ${hedefKayitlar.length > 0 ? hedefKayitlar.map(k => k.gun + ' gün ' + k.tur).join(', ') : 'Devamsızlık Yok'}`;
                     hucre.innerText = text;
                     hucre.onclick = () => hucreTikla(tarihStr);
                     hucre.oncontextmenu = (e) => hucreSagTikla(e, tarihStr);
@@ -1544,6 +1565,38 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
         }
 
         function ayDegistir(artis) { calMonth += artis; if (calMonth > 11) { calMonth = 0; calYear++; } else if (calMonth < 0) { calMonth = 11; calYear--; } takvimiCiz(); }
+
+        const OZURSUZ_TURLER = new Set(['D', 'ÖY', 'SY']);
+        const OZURLU_TURLER = new Set(['İ', 'I', 'S', 'SV', 'R']);
+
+        function devamsizlikTuru(kayit) {
+            return String(kayit.tur || '').toLocaleUpperCase('tr-TR');
+        }
+
+        function dilekceyeAlinabilir(kayit) {
+            return OZURSUZ_TURLER.has(devamsizlikTuru(kayit));
+        }
+
+        function takvimdeGosterilebilir(kayit) {
+            const tur = devamsizlikTuru(kayit);
+            return OZURSUZ_TURLER.has(tur) ||
+                (document.getElementById('takvim_ozurlu_goster')?.checked && OZURLU_TURLER.has(tur));
+        }
+
+        function takvimKayitRengi(kayit) {
+            const tur = devamsizlikTuru(kayit);
+            if (OZURSUZ_TURLER.has(tur)) return { bg: 'var(--dev-bg)', fg: 'var(--dev-fg)' };
+
+            const renkAnahtari = { 'İ': 'izin', 'I': 'izin', 'S': 's', 'SV': 'sv', 'R': 'r' }[tur];
+            return {
+                bg: `var(--dev-ozurlu-${renkAnahtari}-bg)`,
+                fg: `var(--dev-ozurlu-${renkAnahtari}-fg)`
+            };
+        }
+
+        function ozurluGorunumuDegistir() {
+            aktifTakvimiCiz();
+        }
 
         function takvimiCiz() {
             document.getElementById('lbl_ay_yil').innerText = `${aylar[calMonth]} ${calYear}`;
@@ -1563,8 +1616,8 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
                 if (haftaninGunu === 0 || haftaninGunu === 6) continue; 
                 let tarihStr = `${i.toString().padStart(2, '0')}/${(calMonth+1).toString().padStart(2, '0')}/${calYear}`;
                 
-                let hedefKayitlar = tumKayitlar.filter(k => k.tarih === tarihStr && ['D', 'ÖY', 'SY'].includes(k.tur.toLocaleUpperCase('tr-TR')));
-                let kayit = hedefKayitlar.length > 0 ? (hedefKayitlar.find(k => k.secili) || hedefKayitlar[hedefKayitlar.length - 1]) : null;
+                let hedefKayitlar = tumKayitlar.filter(k => k.tarih === tarihStr && takvimdeGosterilebilir(k));
+                let kayit = hedefKayitlar.length > 0 ? (hedefKayitlar.find(k => k.secili && dilekceyeAlinabilir(k)) || hedefKayitlar[hedefKayitlar.length - 1]) : null;
                 
                 let borderStyle = 'border: 1px solid var(--border);'; 
                 // YENİ: Boş günlere bembeyaz olmak yerine hafif sekmelerdeki gri tonu verdik
@@ -1573,25 +1626,35 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
                 let icerik = '<div></div>'; 
                 
                 if (kayit) {
-                    let tur = kayit.tur.toLocaleUpperCase('tr-TR');
-                    // YENİ: Kırmızı rengi artık JS değil CSS (temaDegistir'deki değişkenler) yönetiyor!
-                    bgStyle = 'background-color: var(--dev-bg);'; 
-                    fgStyle = 'var(--dev-fg)';
-                    icerik = `<div style="font-size: 12px; font-weight: bold; text-align: center; color: ${fgStyle};">${kayit.gun} ${tur}</div>`;
-                    if(kayit.secili) borderStyle = 'border: 2px solid #10B981; box-shadow: inset 0 0 5px #10B981;';
+                    let tur = devamsizlikTuru(kayit);
+                    let renk = takvimKayitRengi(kayit);
+                    if (hedefKayitlar.length === 1) {
+                        bgStyle = `background-color: ${renk.bg};`;
+                        fgStyle = renk.fg;
+                        icerik = `<div style="font-size: 12px; font-weight: bold; text-align: center; color: ${fgStyle};">${kayit.gun} ${tur}</div>`;
+                    } else {
+                        fgStyle = 'var(--fg-main)';
+                        icerik = `<div style="display: flex; justify-content: center; flex-wrap: wrap; gap: 2px; width: 100%;">${hedefKayitlar.map(k => {
+                            const kayitRengi = takvimKayitRengi(k);
+                            return `<span style="font-size: 9px; font-weight: bold; padding: 1px 3px; border-radius: 3px; background: ${kayitRengi.bg}; color: ${kayitRengi.fg};">${k.gun} ${devamsizlikTuru(k)}</span>`;
+                        }).join('')}</div>`;
+                    }
+                    if(kayit.secili && dilekceyeAlinabilir(kayit)) borderStyle = 'border: 2px solid #10B981; box-shadow: inset 0 0 5px #10B981;';
                 }
                 grid.innerHTML += `<div class="gun-hucre" style="${bgStyle} ${borderStyle}" onclick="hucreTikla('${tarihStr}')" oncontextmenu="hucreSagTikla(event, '${tarihStr}')"><div style="color: ${fgStyle || 'var(--fg-main)'};">${i}</div>${icerik}</div>`;
             }
         }
 
         function hucreTikla(tarihStr) {
-            let kalici = seciliDevamsizliklar.find(d => d.tarih === tarihStr && ['D', 'ÖY', 'SY'].includes(d.tur.toLocaleUpperCase('tr-TR')));
+            let kalici = seciliDevamsizliklar.find(d => d.tarih === tarihStr && dilekceyeAlinabilir(d));
             if (kalici) { 
                 kalici.secili = !kalici.secili; 
                 aktifTakvimiCiz(); 
                 onizlemeGuncelle(); 
                 return; 
             }
+            if (document.getElementById('takvim_ozurlu_goster')?.checked &&
+                seciliDevamsizliklar.some(d => d.tarih === tarihStr && OZURLU_TURLER.has(devamsizlikTuru(d)))) return;
 
             let gecici = geciciDevamsizliklar.find(d => d.tarih === tarihStr);
             if (!gecici) { geciciDevamsizliklar.push({id: 'temp_'+Date.now(), tarih: tarihStr, tur: 'D', gun: '1', secili: true}); } 
@@ -1626,7 +1689,7 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
             let donusenGecmisGun = 0.0; 
             let yeniEklenenGun = 0.0;
 
-            const gosterilecek = [...seciliDevamsizliklar, ...geciciDevamsizliklar].filter(d => d.secili).sort((a,b) => {
+            const gosterilecek = [...seciliDevamsizliklar, ...geciciDevamsizliklar].filter(d => d.secili && dilekceyeAlinabilir(d)).sort((a,b) => {
                 let pa = a.tarih.split('/').reverse().join(''); let pb = b.tarih.split('/').reverse().join(''); return pb.localeCompare(pa);
             });
 
@@ -1674,7 +1737,7 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
             const parseTarih = (str) => { let p = str.split('/'); return p.length === 3 ? new Date(p[2], p[1]-1, p[0]) : null; };
 
             seciliDevamsizliklar.forEach(d => {
-                if(!['D', 'ÖY', 'SY'].includes(d.tur.toLocaleUpperCase('tr-TR'))) return;
+                if(!dilekceyeAlinabilir(d)) return;
                 if(mod === 'tumu') d.secili = true;
                 else if(mod === 'bu_ay') {
                     let strAy = (calMonth+1).toString().padStart(2, '0'); let strYil = calYear.toString();
@@ -1769,7 +1832,7 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
             
             let eklenen = 0;
             seciliDevamsizliklar.forEach(d => {
-                if(!['D', 'ÖY', 'SY'].includes(d.tur.toLocaleUpperCase('tr-TR'))) return;
+                if(!dilekceyeAlinabilir(d)) return;
                 let kDate = parseTarihStr(d.tarih); 
                 if(kDate && kDate >= ozelBas && kDate <= ozelBit) { d.secili = true; eklenen++; }
             });
@@ -1816,7 +1879,7 @@ function modalKapat(id) { document.getElementById(id).style.display = 'none'; }
 
         function pdfCiktisiAl() {
             if(!seciliOgrenci) return;
-            const kayitlar = [...seciliDevamsizliklar, ...geciciDevamsizliklar].filter(d => d.secili);
+            const kayitlar = [...seciliDevamsizliklar, ...geciciDevamsizliklar].filter(d => d.secili && dilekceyeAlinabilir(d));
             if(kayitlar.length === 0) { bildirimGoster("Önizleme listesinde yazdırılacak kayıt yok!", "hata"); return; }
             
             // Seçilen günlerin doğrudan PDF motoruna gönderilmesi yeterlidir.

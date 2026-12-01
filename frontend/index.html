@@ -247,9 +247,15 @@
 <div style="display: flex; flex-direction: row; flex: 1; min-height: 0; gap: 10px;">
 <div id="takvim_alani_ana" style="flex: 55; display: flex; flex-direction: column; background-color: var(--bg-card); backdrop-filter: var(--glass-blur); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; box-shadow: var(--shadow-sm);">
 <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
-<div class="segmented-control-mini" style="margin: 0 auto;">
+<div style="display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;">
+<div class="segmented-control-mini" style="margin: 0;">
 <button class="seg-mini-btn aktif" id="btn_gorunum_aylik" onclick="takvimGorunumDegistir('aylik')" title="Tek Aylık Detaylı Takvim"><i data-lucide="calendar" height="12" width="12"></i> Aylık</button>
 <button class="seg-mini-btn" id="btn_gorunum_yillik" onclick="takvimGorunumDegistir('yillik')" title="Tüm Eğitim Yılı Devamsızlık Isı Haritası (Eylül - Haziran)"><i data-lucide="grid" height="12" width="12"></i> Yıllık </button>
+</div>
+<label for="takvim_ozurlu_goster" style="display: inline-flex; align-items: center; gap: 5px; color: var(--fg-sub); font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;" title="Özürlü kayıtları takvimde gösterir; dilekçeye eklemez">
+<input id="takvim_ozurlu_goster" type="checkbox" onchange="ozurluGorunumuDegistir()" style="margin: 0; accent-color: var(--tree-sel);">
+Özürlü Devamsızlıklar
+</label>
 </div>
 <div style="display: flex; align-items: center; justify-content: center; width: 100%;">
 <div id="aylik_navigasyon_kutusu" style="display: flex; align-items: center; justify-content: center; gap: 10px;">

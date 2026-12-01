@@ -12,6 +12,31 @@ import dependencies
 app = api.app
 client = TestClient(app)
 
+def test_devamsizlik_excel_ornek_satirlar_tur_sure_ve_tarih_ayristirir(tmp_path):
+    import openpyxl
+
+    dosya = tmp_path / "ogrenci_devamsizlik.xlsx"
+    kitap = openpyxl.Workbook()
+    sayfa = kitap.active
+    sayfa.append(["Öğrenci No", "Ad", "Soyad", "Tarih", "Tür", "Süre"])
+    sayfa.append([1034, "EGEMEN", "BUĞDAYCI", "21/10/2026", "F", "0.5"])
+    sayfa.append([1034, "EGEMEN", "BUĞDAYCI", "27/10/2026", "F", "1"])
+    sayfa.append([1034, "EGEMEN", "BUĞDAYCI", "02/11/2026", "İ", "0.5"])
+    sayfa.append([1034, "EGEMEN", "BUĞDAYCI", "10/11/2026", "F", "0.5"])
+    sayfa.append([1034, "EGEMEN", "BUĞDAYCI", "10/11/2026", "SY", "0.5"])
+    kitap.save(dosya)
+
+    yeni_liste, eklenen, hata = ExcelMotoru.devamsizlik_oku(str(dosya), [])
+
+    assert hata is None
+    assert eklenen == 5
+    kayitlar = {(kayit["tarih"], kayit["tur"]): kayit["gun"] for kayit in yeni_liste}
+    assert kayitlar[("21/10/2026", "F")] == "0.5"
+    assert kayitlar[("27/10/2026", "F")] == "1"
+    assert kayitlar[("02/11/2026", "İ")] == "0.5"
+    assert kayitlar[("10/11/2026", "F")] == "0.5"
+    assert kayitlar[("10/11/2026", "SY")] == "0.5"
+
 @pytest.fixture(autouse=True)
 def isolated_database(monkeypatch, tmp_path):
     """Her API testi gerçek kullanıcı veritabanından tamamen bağımsız çalışır."""

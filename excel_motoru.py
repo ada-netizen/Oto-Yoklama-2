@@ -1,5 +1,6 @@
 import pandas as pd
 import uuid
+import re
 from araclar import VeriAraclari
 
 class ExcelMotoru:
@@ -221,14 +222,13 @@ class ExcelMotoru:
             for index, row in df.iterrows():
                 vals = [str(x).strip() for x in row.values if pd.notna(x) and str(x).strip() != "" and str(x).strip().lower() != "nan"]
                 if len(vals) < 4: continue
-                
-                ogr_no = vals[0].replace('.0', '').strip()
-                if ogr_no.isdigit():
-                    pass 
-                elif len(vals) >= 5 and vals[1].replace('.0', '').isdigit(): 
-                    ogr_no = vals[1].replace('.0', '').strip()
-                else: 
-                    ogr_no = "" 
+
+                ogr_no = ""
+                for val in vals:
+                    temiz_no = val.replace('.0', '').strip()
+                    if temiz_no.isdigit():
+                        ogr_no = temiz_no
+                        break
 
                 if ogr_no: 
                     son_okunan_no = ogr_no 
@@ -236,11 +236,50 @@ class ExcelMotoru:
                     ogr_no = son_okunan_no 
                 
                 if not ogr_no: continue
-                    
-                tarih_ham = vals[-3]
-                tur = vals[-2].upper()
-                gun_ham = vals[-1]
-                
+
+                tarih_ham = ""
+                tarih_idx = -1
+                for idx, val in enumerate(vals):
+                    if re.search(r"(?:\d{1,4}[./-]\d{1,2}[./-]\d{2,4})", val):
+                        tarih_ham = val
+                        tarih_idx = idx
+                        break
+                    else:
+                        try:
+                            excel_seri = float(val)
+                            if excel_seri > 30000:
+                                tarih_ham = val
+                                tarih_idx = idx
+                                break
+                        except (TypeError, ValueError):
+                            pass
+
+                if not tarih_ham:
+                    continue
+
+                tur = ""
+                tur_idx = -1
+                for idx in range(tarih_idx + 1, len(vals)):
+                    aday = vals[idx].upper().replace("ÖYR", "ÖY")
+                    if aday in gecerli_turler:
+                        tur = aday
+                        tur_idx = idx
+                        break
+
+                if not tur:
+                    continue
+
+                gun_ham = ""
+                for idx in range(len(vals) - 1, tur_idx, -1):
+                    ham = vals[idx].strip()
+                    temiz_ham = ham.upper().replace(',', '.').replace('YARIM', '0.5').replace('TAM', '1')
+                    if re.fullmatch(r"\d+(?:\.\d+)?", temiz_ham):
+                        gun_ham = ham
+                        break
+
+                if not gun_ham:
+                    gun_ham = "1"
+
                 if tur in gecerli_turler:
                     tarih_str = VeriAraclari.excel_tarih_cevir(tarih_ham)
                     

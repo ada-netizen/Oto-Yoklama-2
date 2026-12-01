@@ -10,6 +10,35 @@ from araclar import VeriAraclari
 MAX_IMPORT_SIZE = 25 * 1024 * 1024
 ALLOWED_IMPORT_EXTENSIONS = {".xlsx", ".xls", ".csv"}
 
+def _windows_pdf_goruntuleyici_bul():
+    """Varsayılan PDF ilişkilendirmesi olmasa bile kurulmuş bir görüntüleyici bulur."""
+    adaylar = []
+
+    edge_yolu = shutil.which("msedge.exe") or shutil.which("msedge")
+    if edge_yolu:
+        adaylar.append(edge_yolu)
+
+    kokler = [
+        os.environ.get("PROGRAMFILES"),
+        os.environ.get("PROGRAMFILES(X86)"),
+        os.environ.get("LOCALAPPDATA"),
+    ]
+    for kok in kokler:
+        if not kok:
+            continue
+        adaylar.extend([
+            os.path.join(kok, "Microsoft", "Edge", "Application", "msedge.exe"),
+            os.path.join(kok, "Google", "Chrome", "Application", "chrome.exe"),
+            os.path.join(kok, "SumatraPDF", "SumatraPDF.exe"),
+            os.path.join(kok, "Adobe", "Acrobat", "DC", "Acrobat", "Acrobat.exe"),
+            os.path.join(kok, "Adobe", "Acrobat Reader", "DC", "Reader", "AcroRd32.exe"),
+        ])
+
+    for aday in adaylar:
+        if aday and os.path.isfile(aday):
+            return aday
+    return None
+
 def dosyayi_otomatik_ac(dosya_yolu, request=None, sadece_yerel=True):
     if sadece_yerel and request is not None:
         try:
@@ -24,6 +53,22 @@ def dosyayi_otomatik_ac(dosya_yolu, request=None, sadece_yerel=True):
     try:
         if platform.system() == 'Windows':
             norm_yol = os.path.normpath(dosya_yolu)
+            if os.path.splitext(norm_yol)[1].lower() == ".pdf":
+                goruntuleyici = _windows_pdf_goruntuleyici_bul()
+                if goruntuleyici:
+                    subprocess.Popen(
+                        [goruntuleyici, norm_yol],
+                        shell=False,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    return
+                logging.info(
+                    "PDF görüntüleyicisi bulunamadı; Windows 'Birlikte aç' penceresini "
+                    "engellemek için otomatik açma atlandı: %s",
+                    norm_yol,
+                )
+                return
             os.startfile(norm_yol)
         elif platform.system() == 'Darwin':
             subprocess.call(('open', dosya_yolu))

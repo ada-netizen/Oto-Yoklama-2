@@ -124,15 +124,37 @@ def test_is_yerel_istek_ve_dosyayi_otomatik_ac_filtresi(monkeypatch):
     # os.startfile çağrısını izlemek için mockla
     startfile_cagirildi = []
     monkeypatch.setattr(os, "startfile", lambda yol: startfile_cagirildi.append(yol), raising=False)
+    monkeypatch.setattr("utils._windows_pdf_goruntuleyici_bul", lambda: None)
 
     # 1. Uzak istemci için çağırma -> startfile çağrılmamalı!
     dosyayi_otomatik_ac("test_dosya.pdf", request=uzak_req)
     assert len(startfile_cagirildi) == 0
 
-    # 2. Yerel istemci için çağırma -> startfile çağrılmalı!
+    # 2. Görüntüleyici yoksa PDF için Windows'un "Birlikte aç" penceresi gösterilmemeli.
     dosyayi_otomatik_ac("test_dosya.pdf", request=yerel_req)
+    assert len(startfile_cagirildi) == 0
+
+    # Diğer dosya türlerinde varsayılan uygulamayla açma davranışı korunmalı.
+    dosyayi_otomatik_ac("test_dosya.xlsx", request=yerel_req)
     assert len(startfile_cagirildi) == 1
-    assert "test_dosya.pdf" in startfile_cagirildi[0]
+    assert "test_dosya.xlsx" in startfile_cagirildi[0]
+
+def test_windows_pdf_varsayilan_iliskilendirme_yoksa_goruntuleyiciyle_acilir(monkeypatch, tmp_path):
+    pdf_yolu = str(tmp_path / "belge.pdf")
+    goruntuleyici = str(tmp_path / "msedge.exe")
+
+    monkeypatch.setattr("utils.platform.system", lambda: "Windows")
+    monkeypatch.setattr("utils._windows_pdf_goruntuleyici_bul", lambda: goruntuleyici)
+
+    acilan = []
+    monkeypatch.setattr("utils.subprocess.Popen", lambda args, **kwargs: acilan.append(args))
+    startfile_cagirildi = []
+    monkeypatch.setattr(os, "startfile", lambda yol: startfile_cagirildi.append(yol), raising=False)
+
+    dosyayi_otomatik_ac(pdf_yolu)
+
+    assert acilan == [[goruntuleyici, os.path.normpath(pdf_yolu)]]
+    assert startfile_cagirildi == []
 
 def test_dosya_indir_cookie_ile_yetkilendirme(auth_token_ve_dosya):
     """Tarayıcı sekmesinde açılan dosyalarda cookie (session_token) ile otomatik yetkilendirme doğrulanır."""
